@@ -1600,7 +1600,7 @@ generate_html_report() {
       margin: 0;
     }
     h1 {
-      font-size: clamp(22px, 2.4vw, 28px);
+      font-size: clamp(24px, 2.5vw, 30px);
       margin-bottom: 6px;
     }
     h2 {
@@ -2328,7 +2328,7 @@ generate_html_report() {
       .report-header { gap: 8px; }
       .brand { gap: 8px; }
       .report-mark { width: 48px; height: 60px; }
-      .report-header h1 { font-size: clamp(18px, 5vw, 22px); margin-bottom: 0; }
+      .report-header h1 { font-size: clamp(23px, 5vw, 25px); margin-bottom: 0; }
       .report-header .theme-toggle { width: 40px; height: 40px; }
       .report-section, .notice[aria-label="Scan details"] { padding: 14px; }
     }
