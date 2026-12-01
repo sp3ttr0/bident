@@ -2381,7 +2381,6 @@ HTML
     fi
     printf '      <div>\n'
     printf '        <h1>Bident Network Security Assessment Report</h1>\n'
-    printf '        <p class="muted">Generated %s</p>\n' "$(html_escape_text "$generated_at")"
     printf '      </div>\n'
     printf '    </div>\n'
     printf '    <button class="theme-toggle" type="button" id="themeToggle" aria-label="Toggle dark mode" title="Toggle theme">☾</button>\n'
