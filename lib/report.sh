@@ -1075,20 +1075,38 @@ append_known_vulnerabilities_section() {
 }
 
 print_collection_controls() {
-  local key="$1" label="$2"
+  local key="$1" label="$2" placeholder="Search $2 or host…" empty="No matching $2."
+  if [[ "$key" == port ]]; then
+    placeholder="Search port or service…"
+    empty="No ports or services match your search."
+  fi
   cat <<CONTROLS
-  <div class="port-pagination" data-collection-controls="$key">
-    <input type="search" id="${key}Search" aria-label="Search $label" placeholder="Search $label or host…">
-    <label for="${key}PageSize">Per page</label>
-    <select id="${key}PageSize"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">All</option></select>
+  <div class="report-list-search">
+    <input type="search" id="${key}Search" aria-label="$placeholder" placeholder="$placeholder">
   </div>
-  <div class="port-pagination">
-    <span id="${key}PageStatus" class="port-page-status" role="status" aria-live="polite"></span>
-    <button type="button" class="port-page-button" id="${key}Previous" aria-label="Previous $label page">← Previous</button>
-    <span id="${key}PageNumber"></span>
-    <button type="button" class="port-page-button" id="${key}Next" aria-label="Next $label page">Next →</button>
-  </div>
-  <p class="empty" id="${key}Empty" hidden>No matching $label.</p>
+CONTROLS
+  print_pagination "$key" "$label" "" "above"
+  printf '  <p class="empty" id="%sEmpty" hidden>%s</p>\n' "$key" "$empty"
+}
+
+print_pagination() {
+  local key="$1" label="$2" suffix="$3" position="$4" prefix live=""
+  prefix="$key$suffix"
+  [[ "$position" == above ]] && live=' role="status"'
+  cat <<CONTROLS
+  <nav class="port-pagination pagination-$position" aria-label="$label pagination $position list">
+    <div class="port-page-size">
+      <label for="${prefix}PageSize">Items per page</label>
+      <select id="${prefix}PageSize"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">All</option></select>
+    </div>
+    <div class="port-page-status"$live><span id="${prefix}PageStatus"></span> · <span id="${prefix}PageNumber"></span></div>
+    <div class="port-page-actions">
+      <button type="button" class="port-page-button" id="${prefix}First">First</button>
+      <button type="button" class="port-page-button" id="${prefix}Previous">Previous</button>
+      <button type="button" class="port-page-button" id="${prefix}Next">Next</button>
+      <button type="button" class="port-page-button" id="${prefix}Last">Last</button>
+    </div>
+  </nav>
 CONTROLS
 }
 
@@ -1129,6 +1147,7 @@ append_findings_summary_section() {
       printf '  <ul class="finding-list">\n'
       cat "$temp_file"
       printf '  </ul>\n'
+      print_pagination findings findings Bottom below
     else
       printf '  <div class="empty">No targeted findings were written by follow-up checks.</div>\n'
     fi
@@ -1207,6 +1226,7 @@ append_credential_summary_section() {
       printf '  <ul class="finding-list credential-list">\n'
       cat "$temp_file"
       printf '  </ul>\n'
+      print_pagination credentials credentials Bottom below
     else
       printf '  <div class="empty">No username or credential-related lines were detected in saved result files.</div>\n'
     fi
@@ -1998,13 +2018,24 @@ generate_html_report() {
       margin-bottom: 5px;
       overflow: hidden;
     }
-    .port-pagination { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:18px; }
-    .port-pagination + .port-pagination { margin-bottom:24px; }
-    .port-pagination input, .port-pagination select, .port-page-button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:8px 12px; }
-    .port-pagination input { flex:1; min-width:180px; }
+    .report-list-search { margin-top:18px; }
+    .report-list-search input, .port-pagination select, .port-page-button {
+      font:inherit; color:var(--text); background:var(--panel);
+      border:1px solid var(--line); border-radius:4px; padding:6px 10px;
+    }
+    .report-list-search input { box-sizing:border-box; width:100%; }
+    .port-pagination {
+      display:grid; gap:8px; width:fit-content; max-width:100%; box-sizing:border-box;
+      padding:12px; border:1px solid var(--line); border-radius:8px;
+      background:color-mix(in srgb, var(--accent) 5%, var(--panel)); font-size:13px;
+    }
+    .pagination-above { margin:12px 0 24px; }
+    .pagination-below { margin-top:18px; }
+    .port-page-size, .port-page-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+    .port-page-size { gap:8px; }
     .port-page-button { cursor:pointer; }
     .port-page-button:disabled { opacity:.45; cursor:default; }
-    .port-page-status { color:var(--muted); margin-right:auto; }
+    .port-page-status { color:var(--muted); }
     .finding-list > li[hidden], .empty[hidden], .port-card[hidden], .port-empty[hidden] { display:none !important; }
     .open-ports-wrap {
       margin-top: 24px;
@@ -2417,20 +2448,7 @@ HTML
   if [[ ! -s "$open_tsv" || "$open_rows" -eq 0 ]]; then
     printf '  <div class="empty">No open ports were confirmed.</div>\n' >> "$report_file"
   else
-    cat >> "$report_file" <<'PORT_CONTROLS'
-  <div class="port-pagination">
-    <input type="search" id="portSearch" aria-label="Search ports or services" placeholder="Search port or service…">
-    <label for="portPageSize">Ports per page</label>
-    <select id="portPageSize"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="all">All</option></select>
-  </div>
-  <div class="port-pagination">
-    <span id="portPageStatus" class="port-page-status" role="status" aria-live="polite"></span>
-    <button type="button" class="port-page-button" id="portPrevious" aria-label="Previous ports page">← Previous</button>
-    <span id="portPageNumber"></span>
-    <button type="button" class="port-page-button" id="portNext" aria-label="Next ports page">Next →</button>
-  </div>
-  <p class="empty port-empty" id="portEmpty" hidden>No ports or services match your search.</p>
-PORT_CONTROLS
+    print_collection_controls port ports >> "$report_file"
     printf '  <div class="open-ports-wrap">\n' >> "$report_file"
     while IFS=$'\t' read -r proto port target; do
       key="${proto}/${port}"
@@ -2463,6 +2481,7 @@ PORT_CONTROLS
       printf '    </details>\n' >> "$report_file"
     fi
     printf '  </div>\n' >> "$report_file"
+    print_pagination port ports Bottom below >> "$report_file"
   fi
 
   printf '  </section>\n' >> "$report_file"
@@ -2610,81 +2629,74 @@ PORT_CONTROLS
     setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
   });
 
-  function paginateCollection(key, selector) {
+  function paginateCollection(key, selector, searchText) {
     const search = document.getElementById(`${key}Search`);
     if (!search) return;
     const items = [...document.querySelectorAll(selector)];
-    const size = document.getElementById(`${key}PageSize`);
-    const previous = document.getElementById(`${key}Previous`);
-    const next = document.getElementById(`${key}Next`);
+    const controls = ['', 'Bottom'].map(position => {
+      const prefix = key + position;
+      const get = name => document.getElementById(prefix + name);
+      return {
+        size: get('PageSize'), first: get('First'), previous: get('Previous'),
+        next: get('Next'), last: get('Last'), status: get('PageStatus'), number: get('PageNumber')
+      };
+    });
     let page = 1;
+    let pages = 1;
+    let pageSize = controls[0].size.value;
+
     function render() {
       const query = search.value.trim().toLowerCase();
-      const matches = items.filter(item => {
-        const title = item.querySelector('summary')?.textContent || '';
-        const hosts = [...item.querySelectorAll('[data-affected-targets], .credential-endpoint')].map(el => el.textContent).join(' ');
-        return `${title} ${hosts}`.toLowerCase().includes(query);
-      });
-      const limit = size.value === 'all' ? Math.max(matches.length, 1) : Number(size.value);
-      const pages = Math.max(1, Math.ceil(matches.length / limit));
+      const matches = items.filter(item => searchText(item).toLowerCase().includes(query));
+      const limit = pageSize === 'all' ? Math.max(matches.length, 1) : Number(pageSize);
+      pages = Math.max(1, Math.ceil(matches.length / limit));
       page = Math.min(Math.max(page, 1), pages);
       const start = (page - 1) * limit;
       const visible = new Set(matches.slice(start, start + limit));
       items.forEach(item => {
         item.hidden = !visible.has(item);
-        if (item.hidden) item.querySelectorAll('details').forEach(detail => { detail.open = false; });
-      });
-      document.getElementById(`${key}PageStatus`).textContent = matches.length ? `Showing ${start + 1}–${Math.min(start + limit, matches.length)} of ${matches.length} ${key}` : `Showing 0 of 0 ${key}`;
-      document.getElementById(`${key}PageNumber`).textContent = `Page ${page} of ${pages}`;
-      document.getElementById(`${key}Empty`).hidden = matches.length !== 0;
-      previous.disabled = page === 1;
-      next.disabled = page === pages;
-    }
-    search.addEventListener('input', () => { page = 1; render(); });
-    size.addEventListener('change', () => { page = 1; render(); });
-    previous.addEventListener('click', () => { page--; render(); });
-    next.addEventListener('click', () => { page++; render(); });
-    render();
-  }
-  paginateCollection('findings', '#findingsSummary > .finding-list > li');
-  paginateCollection('credentials', '[data-credential-copy] > .credential-list > li');
-
-  const portSearch = document.getElementById('portSearch');
-  if (portSearch) {
-    const cards = [...document.querySelectorAll('.open-ports-wrap > .port-card')];
-    const size = document.getElementById('portPageSize');
-    const previous = document.getElementById('portPrevious');
-    const next = document.getElementById('portNext');
-    let page = 1;
-    function renderPorts() {
-      const query = portSearch.value.trim().toLowerCase();
-      const matches = cards.filter(card => card.querySelector('.port-summary').textContent.toLowerCase().includes(query));
-      const limit = size.value === 'all' ? Math.max(matches.length, 1) : Number(size.value);
-      const pages = Math.max(1, Math.ceil(matches.length / limit));
-      page = Math.min(Math.max(page, 1), pages);
-      const start = (page - 1) * limit;
-      const visible = new Set(matches.slice(start, start + limit));
-      cards.forEach(card => {
-        card.hidden = !visible.has(card);
-        if (card.hidden) {
-          card.open = false;
-          card.querySelectorAll('details').forEach(detail => { detail.open = false; });
+        if (item.hidden) {
+          if (item.matches('details')) item.open = false;
+          item.querySelectorAll('details').forEach(detail => { detail.open = false; });
         }
       });
-      document.getElementById('portPageStatus').textContent = matches.length
-        ? `Showing ${start + 1}–${Math.min(start + limit, matches.length)} of ${matches.length} ports`
-        : 'Showing 0 of 0 ports';
-      document.getElementById('portPageNumber').textContent = `Page ${page} of ${pages}`;
-      document.getElementById('portEmpty').hidden = matches.length !== 0;
-      previous.disabled = page === 1;
-      next.disabled = page === pages;
+      const status = matches.length
+        ? `Showing ${start + 1}–${Math.min(start + limit, matches.length)} of ${matches.length}`
+        : 'Showing 0 of 0';
+      document.getElementById(`${key}Empty`).hidden = matches.length !== 0;
+      controls.forEach(control => {
+        control.size.value = pageSize;
+        control.status.textContent = status;
+        control.number.textContent = `Page ${page} of ${pages}`;
+        control.first.disabled = control.previous.disabled = page === 1;
+        control.last.disabled = control.next.disabled = page === pages;
+      });
     }
-    portSearch.addEventListener('input', () => { page = 1; renderPorts(); });
-    size.addEventListener('change', () => { page = 1; renderPorts(); });
-    previous.addEventListener('click', () => { page--; renderPorts(); });
-    next.addEventListener('click', () => { page++; renderPorts(); });
-    renderPorts();
+
+    function goTo(destination) {
+      page = destination;
+      render();
+    }
+    search.addEventListener('input', () => goTo(1));
+    controls.forEach(({ size, first, previous, next, last }) => {
+      size.addEventListener('change', () => { pageSize = size.value; goTo(1); });
+      first.addEventListener('click', () => goTo(1));
+      previous.addEventListener('click', () => goTo(page - 1));
+      next.addEventListener('click', () => goTo(page + 1));
+      last.addEventListener('click', () => goTo(pages));
+    });
+    render();
   }
+
+  function findingSearchText(item) {
+    const title = item.querySelector('summary')?.textContent || '';
+    const hosts = [...item.querySelectorAll('[data-affected-targets], .credential-endpoint')]
+      .map(element => element.textContent).join(' ');
+    return `${title} ${hosts}`;
+  }
+  paginateCollection('findings', '#findingsSummary > .finding-list > li', findingSearchText);
+  paginateCollection('credentials', '[data-credential-copy] > .credential-list > li', findingSearchText);
+  paginateCollection('port', '.open-ports-wrap > .port-card', card => card.querySelector('.port-summary').textContent);
 
   const serviceSearch = document.getElementById('serviceSearch');
   const servicesTable = document.getElementById('servicesTable');
