@@ -2312,18 +2312,6 @@ generate_html_report() {
     a:hover {
       text-decoration: underline;
     }
-    @media (max-width: 640px) {
-      .report-header {
-        align-items: stretch;
-        flex-direction: column;
-      }
-      .brand {
-        align-items: flex-start;
-      }
-      .theme-toggle {
-        width: 100%;
-      }
-    }
     .report-header { align-items: center; flex-direction: row; }
     .brand { min-width: 0; flex: 1; }
     .brand > div { min-width: 0; }
@@ -2337,8 +2325,11 @@ generate_html_report() {
     .report-section > h2, .report-section .section-heading h2,
     .notice[aria-label="Scan details"] h2 { color: var(--text); }
     @media (max-width: 640px) {
-      .report-header { flex-direction: row; align-items: center; gap: 10px; }
-      .theme-toggle { width: 42px; }
+      .report-header { gap: 8px; }
+      .brand { gap: 8px; }
+      .report-mark { width: 48px; height: 60px; }
+      .report-header h1 { font-size: clamp(18px, 5vw, 22px); margin-bottom: 0; }
+      .report-header .theme-toggle { width: 40px; height: 40px; }
       .report-section, .notice[aria-label="Scan details"] { padding: 14px; }
     }
     .report-section > h2,
