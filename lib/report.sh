@@ -1571,7 +1571,7 @@ generate_html_report() {
       min-height: 100vh;
     }
     main {
-      max-width: 1180px;
+      max-width: 1000px;
       margin: 0 auto;
       padding: 32px 20px 56px;
     }
