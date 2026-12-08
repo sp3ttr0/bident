@@ -98,20 +98,10 @@ def render(path, copy_toolbar="", nmap_path=None):
         print('</tbody></table></div></div>')
     print('<details class="artifact"><summary>Saved Evidence</summary>'
           '<div class="mysql-evidence-records">')
-    for endpoint, account, reasons, references in sorted(rows, key=lambda row: bool(row[2])):
-        if endpoint not in nmap:
-            continue
-        status = "Needs verification" if reasons else "Confirmed by saved evidence"
-        detail = " ".join(reasons) or "The matching records document an accepted empty password over TCP."
-        print(f'<div><strong>{html.escape(endpoint)} · {status}</strong>')
-        print(f'<p>Account in transcript: {html.escape(account)}</p><p>{html.escape(detail)}</p>')
-        for label, reference in zip(("Authentication transcript", "Account audit"), references):
-            if isinstance(reference, str) and reference.strip():
-                print(f'<p>{label}: {html.escape(reference)}</p>')
-        if not reasons and endpoint in nmap:
-            print('<p><strong>Saved Nmap mysql-empty-password output</strong></p>')
-            print(f'<pre class="finding-evidence">{html.escape(chr(10).join(nmap[endpoint]))}</pre>')
-        print('</div>')
+    for endpoint in endpoints:
+        output = "\n".join(nmap[endpoint])
+        print(f'<div><strong>{html.escape(endpoint)}</strong>'
+              f'<pre class="finding-evidence">{html.escape(output)}</pre></div>')
     print('</div></details></details></li>')
 
 
