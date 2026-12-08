@@ -45,17 +45,30 @@ def render(path):
     if not isinstance(entries, list):
         raise ValueError("Expected an array of MySQL evidence records")
     rows = [assessment(entry) for entry in entries]
+    if not rows:
+        return
+    endpoints = sorted({endpoint for endpoint, _, reasons, _ in rows if not reasons})
+    count = len(endpoints)
+    print('<li><details class="finding-panel">')
+    print('<summary><div><strong>MySQL “root” Account Without Password</strong>'
+          f'<span>{count} affected {"host" if count == 1 else "hosts"}</span></div></summary>')
+    if endpoints:
+        print('<div class="service-table-wrap"><table class="service-table">'
+              '<thead><tr><th>Host:Port</th></tr></thead><tbody>')
+        for endpoint in endpoints:
+            print(f'<tr><td>{html.escape(endpoint)}</td></tr>')
+        print('</tbody></table></div>')
     for endpoint, account, reasons, references in rows:
         status = "Needs verification" if reasons else "Confirmed by saved evidence"
         detail = " ".join(reasons) or "The matching records document an accepted empty password over TCP."
-        print('<li><details class="finding-panel">')
-        print(f'<summary><div><strong>MySQL “root” Account Without Password</strong>'
-              f'<span>{html.escape(endpoint)} · {status}</span></div></summary>')
+        print('<details class="artifact">')
+        print(f'<summary>{html.escape(endpoint)} · {status}</summary>')
         print(f'<p>Matched account: {html.escape(account)}</p><p>{html.escape(detail)}</p>')
         for label, reference in zip(("Authentication transcript", "Account audit"), references):
             if isinstance(reference, str) and reference.strip():
                 print(f'<p>{label}: {html.escape(reference)}</p>')
-        print('</details></li>')
+        print('</details>')
+    print('</details></li>')
 
 
 if __name__ == "__main__":
