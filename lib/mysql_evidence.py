@@ -82,12 +82,60 @@ def render(path, copy_toolbar="", nmap_path=None):
         return
     nmap = nmap_port_evidence(nmap_path) if nmap_path and nmap_path.is_file() else {}
     endpoints = sorted({endpoint for endpoint, _, reasons, _ in rows if not reasons and endpoint in nmap})
+    render_card("MySQL “root” Account Without Password", endpoints, nmap, copy_toolbar)
+
+
+def render_mssql(path, copy_toolbar):
+    evidence = {}
+    host = port = instance = None
+    active = False
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("Nmap scan report for "):
+            host = line.split()[-1].strip("()")
+            port = None
+        if not line.startswith("|"):
+            active = False
+            match = re.match(r"(\d+)/tcp\s+open\s+", line)
+            if match or re.match(r"\d+/\w+\s|Host script results:", line):
+                port = match[1] if match else None
+            continue
+        message = line[1:].lstrip("_ ").strip()
+        if re.fullmatch(r"[\w-]+:", message):
+            active = message == "ms-sql-empty-password:"
+            instance = None
+        elif active and message.startswith("[") and message.endswith("]"):
+            instance = message[1:-1]
+        elif active and host and instance and message == "sa:<empty> => Login Success":
+            explicit = re.fullmatch(r"(.+):(\d+)", instance)
+            if explicit:
+                address, sql_port = explicit[1].strip("[]"), explicit[2]
+                if port and port != sql_port:
+                    continue
+            else:
+                address, separator, _ = instance.partition("\\")
+                if not separator or not port:
+                    continue
+                sql_port = port
+            try:
+                address = ipaddress.ip_address(address)
+                if address != ipaddress.ip_address(host) or not 1 <= int(sql_port) <= 65535:
+                    continue
+            except ValueError:
+                continue
+            endpoint = f"[{address}]:{sql_port}" if address.version == 6 else f"{address}:{sql_port}"
+            evidence[endpoint] = ["| ms-sql-empty-password:", f"|   [{instance}]", line]
+        if line.startswith("|_"):
+            active = False
+    render_card("MSSQL “sa” Account Without Password", sorted(evidence), evidence, copy_toolbar)
+
+
+def render_card(title, endpoints, nmap, copy_toolbar):
     if not endpoints:
         return
     count = len(endpoints)
     print('<li><details class="finding-panel">')
-    print('<summary><div><strong>MySQL “root” Account Without Password</strong>'
-          f'<span>{count} affected {"host" if count == 1 else "hosts"}</span></div></summary>')
+    print(f'<summary><div><strong>{html.escape(title)}</strong>'
+          f'<span>{count} affected host(s)</span></div></summary>')
     print('<div data-affected-targets>')
     print(copy_toolbar)
     print('<div class="service-table-wrap"><table class="service-table">'
@@ -103,6 +151,9 @@ def render(path, copy_toolbar="", nmap_path=None):
 
 if __name__ == "__main__":
     try:
+        if sys.argv[1] == "--mssql":
+            render_mssql(Path(sys.argv[2]), sys.argv[3])
+            sys.exit(0)
         render(Path(sys.argv[1]), sys.argv[2] if len(sys.argv) > 2 else "",
                Path(sys.argv[3]) if len(sys.argv) > 3 else None)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:

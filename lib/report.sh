@@ -1147,6 +1147,9 @@ append_findings_summary_section() {
   if [[ -f mysql_root_evidence.json ]]; then
     python3 "${BIDENT_ROOT}/lib/mysql_evidence.py" mysql_root_evidence.json "$(print_copy_targets_button)" "${NSE_DIR}/db_mysql.txt" >> "$temp_file" || true
   fi
+  if [[ -s "${NSE_DIR}/db_mssql.txt" ]]; then
+    python3 "${BIDENT_ROOT}/lib/mysql_evidence.py" --mssql "${NSE_DIR}/db_mssql.txt" "$(print_copy_targets_button)" >> "$temp_file" || true
+  fi
 
   {
     printf '  <section class="report-section" id="findingsSummary" aria-label="Findings Summary">\n'
