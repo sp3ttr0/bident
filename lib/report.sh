@@ -1145,11 +1145,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "SNMP Shares Enumeration" "${MSF_RESULT_DIR}/snmp_enumshares_udp_*.txt"
 
   if [[ -f mysql_root_evidence.json ]]; then
-    if ! python3 "${BIDENT_ROOT}/lib/mysql_evidence.py" mysql_root_evidence.json >> "$temp_file"; then
-      printf '%s\n' '<li><details class="finding-panel">' \
-        '<summary><div><strong>MySQL “root” Account Without Password</strong><span>Needs verification</span></div></summary>' \
-        '<p>Saved evidence could not be reviewed.</p></details></li>' >> "$temp_file"
-    fi
+    python3 "${BIDENT_ROOT}/lib/mysql_evidence.py" mysql_root_evidence.json "$(print_copy_targets_button)" "${NSE_DIR}/db_mysql.txt" >> "$temp_file" || true
   fi
 
   {
@@ -1966,6 +1962,10 @@ generate_html_report() {
     .finding-panel > div[data-affected-targets] > .copy-targets-toolbar {
       padding: 0 0 12px;
     }
+    .mysql-evidence-records { padding: 0 16px; overflow-wrap: anywhere; }
+    .mysql-evidence-records > div { padding: 12px 0; }
+    .mysql-evidence-records > div + div { border-top: 1px solid var(--line); }
+    .mysql-evidence-records p { margin: 6px 0 0; }
     .finding-panel > .finding-evidence {
       margin: 0 16px 16px;
       border: 1px solid var(--line);
