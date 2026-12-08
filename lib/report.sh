@@ -1138,6 +1138,14 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "SNMP Users Enumeration" "${MSF_RESULT_DIR}/snmp_enumusers_udp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "SNMP Shares Enumeration" "${MSF_RESULT_DIR}/snmp_enumshares_udp_*.txt"
 
+  if [[ -f mysql_root_evidence.json ]]; then
+    if ! python3 "${BIDENT_ROOT}/lib/mysql_evidence.py" mysql_root_evidence.json >> "$temp_file"; then
+      printf '%s\n' '<li><details class="finding-panel">' \
+        '<summary><div><strong>MySQL “root” Account Without Password</strong><span>Needs verification</span></div></summary>' \
+        '<p>Saved evidence could not be reviewed.</p></details></li>' >> "$temp_file"
+    fi
+  fi
+
   {
     printf '  <section class="report-section" id="findingsSummary" aria-label="Findings Summary">\n'
     print_report_section_heading 'Findings Summary' expandAll collapseAll reportToggleStatus findings "$(awk '/^[[:space:]]*<li><details class="finding-panel">/ {n++} END {print n+0}' "$temp_file")"

@@ -44,3 +44,29 @@ Put the hosts to assess in `scope.txt`. Run `./bident.sh --help` for all options
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.
+
+## Saved MySQL evidence
+
+To include the **MySQL “root” Account Without Password** review, place
+`mysql_root_evidence.json` in the results folder before generating the report.
+Transcribe the fields from the saved records and use evidence references that
+identify the source and location of each record. Use the exact matched account.
+The values below are fictional. Leave unproven transcript or plugin values empty
+and use `false` when other credential sources were not ruled out.
+
+```json
+[
+  {
+    "transcript": {
+      "address": "192.0.2.10", "port": 3306, "account": "root@192.0.2.50",
+      "transport": "tcp", "password": "empty", "result": "accepted",
+      "other_credential_sources_excluded": true,
+      "reference": "Authentication audit, record 1"
+    },
+    "account_audit": {
+      "address": "192.0.2.10", "port": 3306, "account": "root@192.0.2.50",
+      "plugin": "mysql_native_password", "reference": "Account inventory, record 2"
+    }
+  }
+]
+```
