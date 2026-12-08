@@ -43,6 +43,9 @@ msf_append_module() {
     printf 'setg TCPTimeout %s\n' "$MSF_TCP_TIMEOUT"
     printf 'set RHOSTS %s\n' "$(msf_quote_value "file:$(msf_absolute_path "$targets_file")")"
     printf 'set RPORT %s\n' "$port"
+    if [[ "$module" == auxiliary/scanner/smb/smb_version && "$port" == 139 ]]; then
+      printf 'set SMBDirect false\n'
+    fi
     printf 'set THREADS %s\n' "$MSF_THREADS"
     if [[ "$module" == "auxiliary/scanner/snmp/snmp_login" ]]; then
       printf 'set PASS_FILE %s\n' "$(msf_quote_value "$(msf_absolute_path "$SNMP_COMMUNITY_FILE")")"
@@ -86,7 +89,14 @@ msf_add_port_modules() {
       msf_append_module "$rc_file" auxiliary/scanner/smtp/smtp_relay "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
     tcp/139|tcp/445)
+      msf_append_module "$rc_file" auxiliary/scanner/smb/smb_version "$proto" "$port" "$ssl_mode" "$targets_file"
       msf_append_module "$rc_file" auxiliary/scanner/smb/smb_ms17_010 "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/1433)
+      msf_append_module "$rc_file" auxiliary/scanner/mssql/mssql_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/3306)
+      msf_append_module "$rc_file" auxiliary/scanner/mysql/mysql_version "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
     tcp/8009)
       msf_append_module "$rc_file" auxiliary/admin/http/tomcat_ghostcat "$proto" "$port" "$ssl_mode" "$targets_file"
@@ -176,7 +186,7 @@ run_msf_auxiliary_checks() {
     previous_key="$key"
 
     case "$key" in
-      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161)
+      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -281,7 +291,10 @@ msf_finding_title() {
   case "${1##*/}" in
     ftp_anonymous_*) printf 'FTP Anonymous Enabled' ;;
     smtp_relay_*) printf 'SMTP Open Relay' ;;
+    smb_version_*) printf 'SMB Version Detection' ;;
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;
+    mssql_version_*) printf 'MSSQL Version Detection' ;;
+    mysql_version_*) printf 'MySQL Version Detection' ;;
     tomcat_ghostcat_*) printf 'Apache Tomcat AJP File Read (Ghostcat)' ;;
     rdp_scanner_*) printf 'Remote Desktop Protocol Detection' ;;
     cve_2019_0708_bluekeep_*) printf 'Remote Desktop Protocol (RDP) BlueKeep Vulnerability' ;;
