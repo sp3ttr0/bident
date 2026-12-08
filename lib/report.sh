@@ -1962,10 +1962,6 @@ generate_html_report() {
     .finding-panel > div[data-affected-targets] > .copy-targets-toolbar {
       padding: 0 0 12px;
     }
-    .mysql-evidence-records { padding: 0 16px; overflow-wrap: anywhere; }
-    .mysql-evidence-records > div { padding: 12px 0; }
-    .mysql-evidence-records > div + div { border-top: 1px solid var(--line); }
-    .mysql-evidence-records p { margin: 6px 0 0; }
     .finding-panel > .finding-evidence {
       margin: 0 16px 16px;
       border: 1px solid var(--line);

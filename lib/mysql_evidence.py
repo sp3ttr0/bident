@@ -88,21 +88,17 @@ def render(path, copy_toolbar="", nmap_path=None):
     print('<li><details class="finding-panel">')
     print('<summary><div><strong>MySQL “root” Account Without Password</strong>'
           f'<span>{count} affected {"host" if count == 1 else "hosts"}</span></div></summary>')
-    if endpoints:
-        print('<div data-affected-targets>')
-        print(copy_toolbar)
-        print('<div class="service-table-wrap"><table class="service-table">'
-              '<thead><tr><th>Host:Port</th></tr></thead><tbody>')
-        for endpoint in endpoints:
-            print(f'<tr><td>{html.escape(endpoint)}</td></tr>')
-        print('</tbody></table></div></div>')
-    print('<details class="artifact"><summary>Saved Evidence</summary>'
-          '<div class="mysql-evidence-records">')
+    print('<div data-affected-targets>')
+    print(copy_toolbar)
+    print('<div class="service-table-wrap"><table class="service-table">'
+          '<thead><tr><th>Host:Port</th></tr></thead><tbody>')
     for endpoint in endpoints:
-        output = "\n".join(nmap[endpoint])
-        print(f'<div><strong>{html.escape(endpoint)}</strong>'
-              f'<pre class="finding-evidence">{html.escape(output)}</pre></div>')
-    print('</div></details></details></li>')
+        print(f'<tr><td>{html.escape(endpoint)}</td></tr>')
+    print('</tbody></table></div></div>')
+    evidence_blocks = ["\n".join([endpoint, *nmap[endpoint]]) for endpoint in endpoints]
+    evidence = html.escape("\n\n".join(evidence_blocks))
+    print('<details class="artifact"><summary>Saved Evidence</summary>'
+          f'<pre class="finding-evidence">{evidence}</pre></details></details></li>')
 
 
 if __name__ == "__main__":
