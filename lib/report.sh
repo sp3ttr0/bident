@@ -143,19 +143,12 @@ append_result_file_section() {
     printf '<pre>'
     html_escape_file_preview "$resolved_file"
     printf '</pre>\n'
+    print_raw_evidence_link "$resolved_file"
     printf '</details>\n'
   } >> "$outfile"
   return 0
 }
 
-append_ssl_external_result_files() {
-  local outfile="$1"
-  local appended=1
-
-  append_result_file_section "$outfile" testssl_results.txt && appended=0
-  append_result_file_section "$outfile" sslscan_results.txt && appended=0
-  return "$appended"
-}
 
 append_artifact_link() {
   local outfile="$1"
@@ -228,21 +221,6 @@ append_msf_output_artifacts() {
   printf '</details>\n' >> "$outfile"
 }
 
-append_msf_result_files() {
-  local outfile="$1"
-  local proto="$2"
-  local port="$3"
-  local result_file
-  local appended=1
-
-  [[ "${NO_MSF:-false}" == true ]] && return 1
-
-  for result_file in "${MSF_RESULT_DIR}/"*"_${proto}_${port}.txt"; do
-    [[ -s "$result_file" ]] || continue
-    append_result_file_section "$outfile" "$result_file" && appended=0
-  done
-  return "$appended"
-}
 
 append_base_scan_port_evidence() {
   local outfile="$1"
@@ -251,6 +229,7 @@ append_base_scan_port_evidence() {
   local temp_file
   local source_file
   local sources=()
+  local matching_sources=()
 
   temp_file="$(mktemp "${TMPDIR:-/tmp}/bident_base_evidence.XXXXXX")"
 
@@ -284,9 +263,10 @@ append_base_scan_port_evidence() {
       ' "$normal_file")"
     fi
     if [[ -n "$excerpt" ]]; then
+      matching_sources+=("$normal_file")
       printf '===== %s =====\n%s\n\n' "$normal_file" "$excerpt" >> "$temp_file"
     elif [[ -s "$source_file" ]]; then
-      awk -v wanted_port="$port" -v wanted_proto="$proto" -v source_file="$source_file" '
+      excerpt="$(awk -v wanted_port="$port" -v wanted_proto="$proto" -v source_file="$source_file" '
         /Ports:/ {
           host=$0; sub(/[[:space:]]*Ports:.*/, "", host)
           text=$0; sub(/^.*Ports: /, "", text)
@@ -302,7 +282,11 @@ append_base_scan_port_evidence() {
             }
           }
         }
-      ' "$source_file" >> "$temp_file"
+      ' "$source_file")"
+      if [[ -n "$excerpt" ]]; then
+        matching_sources+=("$source_file")
+        printf '%s\n\n' "$excerpt" >> "$temp_file"
+      fi
     fi
   done
 
@@ -312,7 +296,11 @@ append_base_scan_port_evidence() {
       printf '<summary>Base Scan Evidence <span class="artifact-file">%s/%s</span></summary>\n' "$(html_escape_text "$proto")" "$(html_escape_text "$port")"
       printf '<pre>'
       html_escape_file_preview "$temp_file"
-      printf '</pre>\n'
+      printf '</pre><div class="raw-evidence-footer">\n'
+      for source_file in "${matching_sources[@]}"; do
+        print_raw_evidence_link "$source_file" "${source_file##*/}"
+      done
+      printf '</div>\n'
       printf '</details>\n'
     } >> "$outfile"
     rm -f "$temp_file"
@@ -611,11 +599,13 @@ append_affected_endpoint_list() {
 }
 
 print_raw_evidence_link() {
-  local source="$1" url
+  local source="$1" label="Open raw evidence" url
+  [[ -n "${2:-}" ]] && label+=" — $2"
   url="${source//%/%25}"
   url="${url//#/%23}"
   url="${url//\?/%3F}"
-  printf '<a class="raw-evidence-link" href="%s" target="_blank" rel="noopener">Open raw evidence</a>\n' "$(html_escape_text "./$url")"
+  printf '<a class="raw-evidence-link" href="%s" target="_blank" rel="noopener">%s</a>\n' \
+    "$(html_escape_text "./$url")" "$(html_escape_text "$label")"
 }
 
 append_finding_full_evidence() {
@@ -1437,6 +1427,12 @@ port_card_label() {
   printf '%s/%s (%s)' "$port" "$proto_upper" "$(normalize_service_name "$proto" "$port" "$name")"
 }
 
+append_port_nmap_result() {
+  local source="${NSE_DIR}/$2"
+  [[ -s "$source" ]] || return 1
+  append_result_file_section "$1" "$source" "${3:-$(default_result_label "$2")}"
+}
+
 append_port_result_files() {
   local outfile="$1"
   local proto="$2"
@@ -1444,90 +1440,68 @@ append_port_result_files() {
   local appended=1
 
   case "${proto}/${port}" in
-    tcp/21) append_result_file_section "$outfile" s_ftp.txt && appended=0 ;;
+    tcp/21) append_port_nmap_result "$outfile" s_ftp.txt && appended=0 ;;
     tcp/22)
-      append_result_file_section "$outfile" s_ssh.txt && appended=0
-      append_result_file_section "$outfile" ssh-audit_results.txt "Weak SSH Ciphers" && appended=0
+      append_port_nmap_result "$outfile" s_ssh.txt && appended=0
       ;;
-    tcp/23) append_result_file_section "$outfile" s_telnet.txt && appended=0 ;;
-    tcp/25) append_result_file_section "$outfile" s_smtp.txt && appended=0 ;;
+    tcp/23) append_port_nmap_result "$outfile" s_telnet.txt && appended=0 ;;
+    tcp/25) append_port_nmap_result "$outfile" s_smtp.txt && appended=0 ;;
     tcp/465|tcp/587)
-      append_result_file_section "$outfile" s_smtp.txt && appended=0
-      append_result_file_section "$outfile" ssl_tls_results.txt && appended=0
-      append_ssl_external_result_files "$outfile" && appended=0
+      append_port_nmap_result "$outfile" s_smtp.txt && appended=0
+      append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
       ;;
     tcp/53|udp/53)
-      append_result_file_section "$outfile" s_dns.txt && appended=0
-      append_result_file_section "$outfile" dnssec_not_configured.txt && appended=0
-      append_result_file_section "$outfile" dns_recursion_enabled.txt && appended=0
+      append_port_nmap_result "$outfile" s_dns.txt && appended=0
       ;;
     tcp/80|tcp/81|tcp/8000|tcp/8080)
-      append_result_file_section "$outfile" s_http.txt && appended=0
+      append_port_nmap_result "$outfile" s_http.txt && appended=0
       ;;
     tcp/443|tcp/8443)
-      append_result_file_section "$outfile" s_http.txt "HTTPS NMAP Results" && appended=0
-      append_result_file_section "$outfile" ssl_tls_results.txt && appended=0
-      append_ssl_external_result_files "$outfile" && appended=0
+      append_port_nmap_result "$outfile" s_http.txt "HTTPS NMAP Results" && appended=0
+      append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
       ;;
-    tcp/8009) append_result_file_section "$outfile" s_ajp.txt && appended=0 ;;
-    tcp/88) append_result_file_section "$outfile" s_kerberos.txt && appended=0 ;;
+    tcp/8009) append_port_nmap_result "$outfile" s_ajp.txt && appended=0 ;;
+    tcp/88) append_port_nmap_result "$outfile" s_kerberos.txt && appended=0 ;;
     tcp/110)
-      append_result_file_section "$outfile" s_pop3.txt && appended=0
+      append_port_nmap_result "$outfile" s_pop3.txt && appended=0
       ;;
     tcp/995)
-      append_result_file_section "$outfile" s_pop3.txt && appended=0
-      append_result_file_section "$outfile" ssl_tls_results.txt && appended=0
-      append_ssl_external_result_files "$outfile" && appended=0
+      append_port_nmap_result "$outfile" s_pop3.txt && appended=0
+      append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
       ;;
     tcp/993)
-      append_result_file_section "$outfile" ssl_tls_results.txt && appended=0
-      append_ssl_external_result_files "$outfile" && appended=0
+      append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
       ;;
-    tcp/111|udp/111) append_result_file_section "$outfile" s_rpcbind.txt && appended=0 ;;
-    tcp/135)
-      append_result_file_section "$outfile" s_rpcdump_135.txt "Exposed RPC Services" && appended=0
-      append_result_file_section "$outfile" s_rpcclient_135.txt "Unauthenticated Remote Procedure Call" && appended=0
-      ;;
-    udp/123) append_result_file_section "$outfile" s_ntp.txt && appended=0 ;;
-    udp/137) append_result_file_section "$outfile" s_netbios.txt && appended=0 ;;
+    tcp/111|udp/111) append_port_nmap_result "$outfile" s_rpcbind.txt && appended=0 ;;
+    udp/123) append_port_nmap_result "$outfile" s_ntp.txt && appended=0 ;;
+    udp/137) append_port_nmap_result "$outfile" s_netbios.txt && appended=0 ;;
     tcp/139|tcp/445)
-      append_result_file_section "$outfile" s_smb.txt && appended=0
-      append_result_file_section "$outfile" nxc_smb_signing_false.txt "Misconfigured Server Message Block Signing" && appended=0
-      append_result_file_section "$outfile" nxc_smbv1_true.txt "SMBv1 Enabled" && appended=0
+      append_port_nmap_result "$outfile" s_smb.txt && appended=0
       ;;
-    udp/161|udp/162) append_result_file_section "$outfile" s_snmp.txt && appended=0 ;;
+    udp/161|udp/162) append_port_nmap_result "$outfile" s_snmp.txt && appended=0 ;;
     tcp/389|tcp/3268)
-      append_result_file_section "$outfile" s_ldap.txt && appended=0
-      append_result_file_section "$outfile" s_ldapsearch.txt "LDAP Anonymous Bind" && appended=0
+      append_port_nmap_result "$outfile" s_ldap.txt && appended=0
       ;;
     tcp/636|tcp/3269)
-      append_result_file_section "$outfile" s_ldap.txt && appended=0
-      append_result_file_section "$outfile" s_ldapsearch.txt "LDAP Anonymous Bind" && appended=0
-      append_result_file_section "$outfile" ssl_tls_results.txt && appended=0
-      append_ssl_external_result_files "$outfile" && appended=0
+      append_port_nmap_result "$outfile" s_ldap.txt && appended=0
+      append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
       ;;
     udp/500)
-      append_result_file_section "$outfile" s_ike.txt && appended=0
-      append_result_file_section "$outfile" ike_weak_encryption.txt && appended=0
+      append_port_nmap_result "$outfile" s_ike.txt && appended=0
       ;;
-    udp/623) append_result_file_section "$outfile" s_ipmi.txt && appended=0 ;;
-    tcp/1433) append_result_file_section "$outfile" db_mssql.txt && appended=0 ;;
-    tcp/1521) append_result_file_section "$outfile" s_oracle.txt && appended=0 ;;
-    tcp/2049) append_result_file_section "$outfile" s_nfs.txt && appended=0 ;;
-    tcp/3306) append_result_file_section "$outfile" db_mysql.txt && appended=0 ;;
+    udp/623) append_port_nmap_result "$outfile" s_ipmi.txt && appended=0 ;;
+    tcp/1433) append_port_nmap_result "$outfile" db_mssql.txt && appended=0 ;;
+    tcp/1521) append_port_nmap_result "$outfile" s_oracle.txt && appended=0 ;;
+    tcp/2049) append_port_nmap_result "$outfile" s_nfs.txt && appended=0 ;;
+    tcp/3306) append_port_nmap_result "$outfile" db_mysql.txt && appended=0 ;;
     tcp/3389)
-      append_result_file_section "$outfile" s_rdp.txt && appended=0
-      append_result_file_section "$outfile" ssl_tls_results.txt && appended=0
-      append_ssl_external_result_files "$outfile" && appended=0
+      append_port_nmap_result "$outfile" s_rdp.txt && appended=0
+      append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
       ;;
-    udp/5060) append_result_file_section "$outfile" s_sip.txt && appended=0 ;;
-    tcp/5800|tcp/5801|tcp/5900|tcp/5901) append_result_file_section "$outfile" s_vnc.txt && appended=0 ;;
+    udp/5060) append_port_nmap_result "$outfile" s_sip.txt && appended=0 ;;
+    tcp/5800|tcp/5801|tcp/5900|tcp/5901) append_port_nmap_result "$outfile" s_vnc.txt && appended=0 ;;
   esac
 
-  if [[ "$proto" == tcp && "$port" == 445 ]]; then
-    append_result_file_section "$outfile" nxc_smb_enumeration_445.txt && appended=0
-  fi
-  append_msf_result_files "$outfile" "$proto" "$port" && appended=0
   [[ "$appended" -eq 0 ]] || append_base_scan_port_evidence "$outfile" "$proto" "$port"
 }
 
