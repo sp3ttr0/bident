@@ -4,6 +4,7 @@ import ipaddress
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 CVE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
 SCRIPT = re.compile(r"^\|[_ ]([a-zA-Z0-9_-]+):(?:\s*(.*))?$")
@@ -151,7 +152,14 @@ def render(records):
                 continue
             seen.add(key)
             endpoint = f"[{row['host']}]:{row['port']}" if ':' in row['host'] else f"{row['host']}:{row['port']}"
-            print('<details class="artifact"><summary>Full Evidence — ' + esc(endpoint + ' (' + row['proto'] + ') — ' + row['file']) + '</summary><p class="muted evidence-source">Matched source: ' + esc(row['file']) + ':' + str(row['line']) + '</p><pre class="finding-evidence">' + esc(row['evidence']) + '</pre></details>')
+            source_url = quote(row['file'])
+            print('<details class="artifact"><summary>Full Evidence — '
+                  + esc(endpoint + ' (' + row['proto'] + ') — ' + row['file'])
+                  + '</summary><p class="muted evidence-source">Matched source: '
+                  + esc(row['file']) + ':' + str(row['line'])
+                  + '</p><pre class="finding-evidence">' + esc(row['evidence']) + '</pre>'
+                  + f'<a class="raw-evidence-link" href="./{source_url}" target="_blank" '
+                    'rel="noopener">Open raw evidence</a></details>')
         print('</details></li>')
 
 
