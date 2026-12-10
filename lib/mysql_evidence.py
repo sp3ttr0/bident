@@ -5,6 +5,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 
 def identity(record):
@@ -82,7 +83,7 @@ def render(path, copy_toolbar="", nmap_path=None):
         return
     nmap = nmap_port_evidence(nmap_path) if nmap_path and nmap_path.is_file() else {}
     endpoints = sorted({endpoint for endpoint, _, reasons, _ in rows if not reasons and endpoint in nmap})
-    render_card("MySQL “root” Account Without Password", endpoints, nmap, copy_toolbar)
+    render_card("MySQL “root” Account Without Password", endpoints, nmap, copy_toolbar, nmap_path)
 
 
 def render_mssql(path, copy_toolbar):
@@ -126,10 +127,10 @@ def render_mssql(path, copy_toolbar):
             evidence[endpoint] = ["| ms-sql-empty-password:", f"|   [{instance}]", line]
         if line.startswith("|_"):
             active = False
-    render_card("MSSQL “sa” Account Without Password", sorted(evidence), evidence, copy_toolbar)
+    render_card("MSSQL “sa” Account Without Password", sorted(evidence), evidence, copy_toolbar, path)
 
 
-def render_card(title, endpoints, nmap, copy_toolbar):
+def render_card(title, endpoints, nmap, copy_toolbar, source):
     if not endpoints:
         return
     count = len(endpoints)
@@ -146,7 +147,10 @@ def render_card(title, endpoints, nmap, copy_toolbar):
     evidence_blocks = ["\n".join([endpoint, *nmap[endpoint]]) for endpoint in endpoints]
     evidence = html.escape("\n\n".join(evidence_blocks))
     print('<details class="artifact"><summary>Saved Evidence</summary>'
-          f'<pre class="finding-evidence">{evidence}</pre></details></details></li>')
+          f'<pre class="finding-evidence">{evidence}</pre>'
+          f'<a class="raw-evidence-link" href="./{quote(str(source))}" '
+          'target="_blank" rel="noopener">Open raw evidence</a>'
+          '</details></details></li>')
 
 
 if __name__ == "__main__":

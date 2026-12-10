@@ -474,9 +474,12 @@ append_ssh_weak_cipher_finding() {
     printf '    <li><details class="finding-panel">\n'
     printf '      <summary><div><strong>Weak SSH Ciphers</strong><span>%s affected host(s)</span></div></summary>\n' "$target_count"
     append_affected_endpoint_list "$(printf '%s\n' "$rows" | cut -f1)"
-    printf '      <details class="artifact"><summary>Full Evidence — %s</summary><pre class="finding-evidence">' "$(html_escape_text "$source_file")"
+    printf '      <details class="artifact"><summary>Full Evidence — %s</summary>' "$(html_escape_text "$source_file")"
+    printf '<pre class="finding-evidence">'
     html_escape_file_preview "$source_file"
-    printf '</pre></details>\n'
+    printf '</pre>'
+    print_raw_evidence_link "$source_file"
+    printf '</details>\n'
     printf '    </details></li>\n'
   } >> "$outfile"
 }
@@ -607,13 +610,24 @@ append_affected_endpoint_list() {
   printf '</tbody></table></div></div>\n'
 }
 
+print_raw_evidence_link() {
+  local source="$1" url
+  url="${source//%/%25}"
+  url="${url//#/%23}"
+  url="${url//\?/%3F}"
+  printf '<a class="raw-evidence-link" href="%s" target="_blank" rel="noopener">Open raw evidence</a>\n' "$(html_escape_text "./$url")"
+}
+
 append_finding_full_evidence() {
   local rows_file="$1" source
   while IFS= read -r source; do
     [[ -s "$source" ]] || continue
-    printf '<details class="artifact"><summary>Full Evidence — %s</summary><pre class="finding-evidence">' "$(html_escape_text "$source")"
+    printf '<details class="artifact"><summary>Full Evidence — %s</summary>' "$(html_escape_text "$source")"
+    printf '<pre class="finding-evidence">'
     html_escape_file "$source"
-    printf '</pre></details>\n'
+    printf '</pre><div class="raw-evidence-footer">'
+    print_raw_evidence_link "$source"
+    printf '</div></details>\n'
   done < <(awk -F '\034' '{source=$3; sub(/:[0-9]+$/, "", source); if (!seen[source]++) print source}' "$rows_file")
 }
 
@@ -1969,6 +1983,10 @@ generate_html_report() {
       margin: 0 16px 16px;
       border: 1px solid var(--line);
       border-radius: 6px;
+    }
+    .raw-evidence-footer, .artifact > .raw-evidence-link {
+      display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px 16px;
+      padding: 8px 12px; border-top: 1px solid var(--line); font-size: .85rem;
     }
     [data-credential-copy] > .copy-targets-toolbar {
       padding: 0 0 14px;
