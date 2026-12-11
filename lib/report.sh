@@ -2041,6 +2041,14 @@ generate_html_report() {
     .port-page-button { cursor:pointer; }
     .port-page-button:disabled { opacity:.45; cursor:default; }
     .port-page-status { color:var(--muted); }
+    @media (min-width: 800px) {
+      .port-pagination {
+        display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px;
+        width:100%; padding:8px 12px;
+      }
+      .port-page-actions { margin-inline-start:auto; justify-content:flex-end; }
+      .port-page-button:not(:disabled):hover { border-color:var(--accent); }
+    }
     .finding-list > li[hidden], .empty[hidden], .port-card[hidden], .port-empty[hidden] { display:none !important; }
     .open-ports-wrap {
       margin-top: 24px;
