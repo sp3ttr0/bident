@@ -1074,8 +1074,15 @@ append_known_vulnerabilities_section() {
     printf '  <section class="report-section" id="knownVulnerabilities" aria-label="Known Vulnerabilities">\n'
     print_report_section_heading 'Known Vulnerabilities' expandVulnerabilities collapseVulnerabilities vulnerabilityToggleStatus vulnerabilities "$count"
     printf '<p class="muted">Review each finding and its full evidence carefully. These are explicit positive Nmap script results; CVE references, version matches, and inconclusive results alone are excluded.</p>\n'
-    if [[ -s "$cards" ]]; then printf '<ul class="finding-list">\n'; cat "$cards"; printf '</ul>\n'
-    else printf '<div class="empty">No explicit port-attributed vulnerability results were found in saved Nmap output.</div>\n'; fi
+    if [[ -s "$cards" ]]; then
+      print_collection_controls vulnerabilities vulnerabilities
+      printf '<ul class="finding-list">\n'
+      cat "$cards"
+      printf '</ul>\n'
+      print_pagination vulnerabilities vulnerabilities Bottom below
+    else
+      printf '<div class="empty">No explicit port-attributed vulnerability results were found in saved Nmap output.</div>\n'
+    fi
     printf '</section>\n'
   } >> "$outfile"
   rm -f "$cards"
@@ -2698,6 +2705,7 @@ HTML
     return `${title} ${hosts}`;
   }
   paginateCollection('findings', '#findingsSummary > .finding-list > li', findingSearchText);
+  paginateCollection('vulnerabilities', '#knownVulnerabilities > .finding-list > li', findingSearchText);
   paginateCollection('credentials', '[data-credential-copy] > .credential-list > li', findingSearchText);
   paginateCollection('port', '.open-ports-wrap > .port-card', card => card.querySelector('.port-summary').textContent);
 
