@@ -660,6 +660,10 @@ msf_finding_lines() {
     scope_file="${MSF_DIR}/targets_${BASH_REMATCH[1]}_${port}.txt"
     [[ -s "$scope_file" ]] || scope_file=""
   fi
+  if [[ "$kind" == ipmi_dumphashes_udp_623.txt ]]; then
+    scope_file="${MSF_DIR}/targets_udp_623_ipmi_v20.txt"
+    [[ -s "$scope_file" ]] || scope_file=""
+  fi
   if [[ "$kind" == tomcat_ghostcat_tcp_8009.txt ]]; then
     command -v python3 >/dev/null 2>&1 || return 0
     python3 "${BIDENT_ROOT}/lib/ghostcat.py" read "$file" "${MSF_DIR}/targets_tcp_8009.txt" "$mode"
@@ -713,6 +717,19 @@ msf_finding_lines() {
       else if (kind ~ /^smb_ms17_010_/) found = good && lower ~ /(host is likely vulnerable|ms17-010.*(detected|vulnerable)|vulnerable.*ms17-010)/
       else if (kind ~ /^mssql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+version: [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?[[:space:]]*$/
       else if (kind ~ /^mysql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+is running mysql [0-9]+\.[0-9]+/
+      else if (kind ~ /^ipmi_version_/ && mode == "ipmi_v20") found = result && lower ~ /ipmi-2[.]0/
+      else if (kind ~ /^ipmi_dumphashes_/) {
+        found = good && lower ~ /hash found:[[:space:]]*/
+        if (found) {
+          hash_value = lower
+          sub(/^.*hash found:[[:space:]]*/, "", hash_value)
+          hash_parts = split(hash_value, hash_fields, ":")
+          # The RAKP salt contains the session fields plus the username, so
+          # its hex length varies. It is at least 116 characters and always
+          # has an even number of hex digits. The HMAC-SHA1 value is 40.
+          found = hash_parts == 3 && hash_fields[2] ~ /^[[:xdigit:]]+$/ && hash_fields[3] ~ /^[[:xdigit:]]+$/ && length(hash_fields[2]) >= 116 && (length(hash_fields[2]) % 2) == 0 && length(hash_fields[3]) == 40
+        }
+      }
       else if (kind ~ /^rdp_scanner_/) found = result && lower ~ /detected rdp on[[:space:]]+[^[:space:]]+/
       else if (kind ~ /^cve_2019_0708_bluekeep_/) found = good && lower ~ /(target (is|appears to be) vulnerable|bluekeep.*vulnerable|vulnerable.*bluekeep)/
       else if (kind ~ /^vnc_none_auth_/) found = good && lower ~ /(security types includes none|no authentication (required|needed)|authentication.*disabled|does not require authentication)/
@@ -737,13 +754,13 @@ msf_finding_lines() {
         }
         if (endpoint == "" && kind ~ /^snmp_enum(shares)?_/) endpoint = context
         if (endpoint == "") next
-        if (mode == "endpoints") {
+        if (mode == "endpoints" || mode == "ipmi_v20") {
           if (!seen[endpoint]++) print endpoint
         } else if (mode == "rows") print endpoint "\034" NR "\034" line
         else print line
       }
     }
-  ' | if [[ "$mode" == endpoints ]]; then verified_ip_port_lines; else cat; fi
+  ' | if [[ "$mode" == endpoints || "$mode" == ipmi_v20 ]]; then verified_ip_port_lines; else cat; fi
 }
 
 msf_failure_lines() {
@@ -1145,6 +1162,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability" "${MSF_RESULT_DIR}/smb_ms17_010_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MSSQL Version Detection" "${MSF_RESULT_DIR}/mssql_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MySQL Version Detection" "${MSF_RESULT_DIR}/mysql_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "IPMI v2.0 Password Hash Disclosure" "${MSF_RESULT_DIR}/ipmi_dumphashes_udp_623.txt"
   append_finding_glob_item "$temp_file" "Review" "Apache Tomcat AJP File Read (Ghostcat)" "${MSF_RESULT_DIR}/tomcat_ghostcat_tcp_8009.txt"
   append_finding_glob_item "$temp_file" "Review" "Remote Desktop Protocol Detection" "${MSF_RESULT_DIR}/rdp_scanner_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Remote Desktop Protocol (RDP) BlueKeep Vulnerability" "${MSF_RESULT_DIR}/cve_2019_0708_bluekeep_tcp_*.txt"

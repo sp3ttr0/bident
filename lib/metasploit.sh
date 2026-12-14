@@ -46,6 +46,11 @@ msf_append_module() {
     if [[ "$module" == auxiliary/scanner/smb/smb_version && "$port" == 139 ]]; then
       printf 'set SMBDirect false\n'
     fi
+    if [[ "$module" == auxiliary/scanner/ipmi/ipmi_dumphashes ]]; then
+      # Capture the RAKP material without attempting online or offline
+      # password cracking. The hash remains available in the saved evidence.
+      printf 'set CRACK_COMMON false\n'
+    fi
     printf 'set THREADS %s\n' "$MSF_THREADS"
     if [[ "$module" == "auxiliary/scanner/snmp/snmp_login" ]]; then
       printf 'set PASS_FILE %s\n' "$(msf_quote_value "$(msf_absolute_path "$SNMP_COMMUNITY_FILE")")"
@@ -117,6 +122,11 @@ msf_add_port_modules() {
       msf_append_module "$rc_file" auxiliary/scanner/snmp/snmp_enumusers "$proto" "$port" "$ssl_mode" "$targets_file"
       msf_append_module "$rc_file" auxiliary/scanner/snmp/snmp_enumshares "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
+    udp/623)
+      # Run the version probe first. The hash-retrieval module is added only
+      # after an explicit IPMI-2.0 response is tied to a scoped host.
+      msf_append_module "$rc_file" auxiliary/scanner/ipmi/ipmi_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
   esac
 }
 
@@ -144,6 +154,28 @@ msf_print_modules_for_rc() {
   done < <(awk '/^use / {print $2}' "$rc_file")
 }
 
+msf_write_ipmi_v20_targets() {
+  local result_file="$1"
+  local target_file="$2"
+  local endpoint host
+
+  : > "$target_file"
+  while IFS= read -r endpoint; do
+    [[ -n "$endpoint" ]] || continue
+    host="$endpoint"
+    if [[ "$host" == \[*\]:623 ]]; then
+      host="${host#\[}"
+      host="${host%\]:623}"
+    else
+      host="${host%:623}"
+    fi
+    [[ -n "$host" ]] && printf '%s\n' "$host" >> "$target_file"
+  done < <(msf_finding_lines "$result_file" ipmi_v20)
+
+  awk '!seen[$0]++' "$target_file" > "${target_file}.tmp"
+  mv "${target_file}.tmp" "$target_file"
+}
+
 run_msf_auxiliary_checks() {
   local open_tsv="targets_with_open_ports/open_ports_all.tsv"
   local index_rc_file="${MSF_DIR}/metasploit_auxiliary.rc"
@@ -162,6 +194,7 @@ run_msf_auxiliary_checks() {
   local index=0
   local status=0
   local module module_slug job_rc result_file
+  local ipmi_version_result_file ipmi_v20_targets ipmi_job_rc ipmi_result_file ipmi_rc_label ipmi_target_file
   local result_files=()
 
   if [[ ! -s "$open_tsv" ]]; then
@@ -186,7 +219,7 @@ run_msf_auxiliary_checks() {
     previous_key="$key"
 
     case "$key" in
-      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161)
+      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -262,6 +295,37 @@ run_msf_auxiliary_checks() {
     fi
   done
 
+  # IPMI hash retrieval is conditional. Run it only for hosts whose saved
+  # ipmi_version response explicitly advertises IPMI-2.0.
+  ipmi_version_result_file="${MSF_RESULT_DIR}/ipmi_version_udp_623.txt"
+  if [[ -s "$ipmi_version_result_file" ]]; then
+    ipmi_v20_targets="${MSF_DIR}/targets_udp_623_ipmi_v20.txt"
+    msf_write_ipmi_v20_targets "$ipmi_version_result_file" "$ipmi_v20_targets"
+    if [[ -s "$ipmi_v20_targets" ]]; then
+      ipmi_rc_label='udp/623 ipmi_dumphashes'
+      ipmi_target_file="$ipmi_v20_targets"
+      ipmi_job_rc="${MSF_DIR}/metasploit_auxiliary_ipmi_dumphashes_udp_623.rc"
+      ipmi_result_file="${MSF_RESULT_DIR}/ipmi_dumphashes_udp_623.txt"
+      : > "$ipmi_job_rc"
+      msf_append_module "$ipmi_job_rc" auxiliary/scanner/ipmi/ipmi_dumphashes udp 623 false "$ipmi_target_file"
+      msf_append_exit "$ipmi_job_rc"
+      printf 'resource %s\n' "$(msf_quote_value "$(msf_absolute_path "$ipmi_job_rc")")" >> "$index_rc_file"
+
+      printf '%sRunning conditional Metasploit Module:%s auxiliary/scanner/ipmi/ipmi_dumphashes (IPMI-2.0 hosts only)\n' "$CLR_CYAN" "$CLR_RESET"
+      printf '\n===== %s :: %s =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$ipmi_rc_label" > "$ipmi_result_file"
+      status=0
+      if [[ "${MSF_TIMEOUT:-0}" =~ ^[0-9]+$ && "${MSF_TIMEOUT:-0}" -gt 0 ]] && command_available timeout; then
+        run_status_logged "IPMI v2.0 Password Hash Disclosure" "$ipmi_result_file" timeout --preserve-status "$MSF_TIMEOUT" msfconsole -q -r "$ipmi_job_rc" || status=$?
+      else
+        run_status_logged "IPMI v2.0 Password Hash Disclosure" "$ipmi_result_file" msfconsole -q -r "$ipmi_job_rc" || status=$?
+      fi
+      printf '\nBident Metasploit process exit: %s\n' "$status" >> "$ipmi_result_file"
+      cat "$ipmi_result_file" >> "${MSF_DIR}/msfconsole.log"
+      printf '%s\t%s\n' "$ipmi_rc_label" "$status" >> "${MSF_DIR}/run_status.tsv"
+      msf_notify_result "$ipmi_result_file" "$status"
+    fi
+  fi
+
   find "$MSF_RESULT_DIR" -type f -size 0 -delete 2>/dev/null || true
   printf '%sMetasploit Auxiliary Checks Finished%s\n' "$CLR_GREEN" "$CLR_RESET"
 }
@@ -295,6 +359,8 @@ msf_finding_title() {
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;
     mssql_version_*) printf 'MSSQL Version Detection' ;;
     mysql_version_*) printf 'MySQL Version Detection' ;;
+    ipmi_version_*) printf 'IPMI Version Detection' ;;
+    ipmi_dumphashes_*) printf 'IPMI v2.0 Password Hash Disclosure' ;;
     tomcat_ghostcat_*) printf 'Apache Tomcat AJP File Read (Ghostcat)' ;;
     rdp_scanner_*) printf 'Remote Desktop Protocol Detection' ;;
     cve_2019_0708_bluekeep_*) printf 'Remote Desktop Protocol (RDP) BlueKeep Vulnerability' ;;
