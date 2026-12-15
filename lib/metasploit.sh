@@ -244,8 +244,13 @@ run_nfs_mount_validation() {
   local showmount_cmd mount_cmd mountpoint_cmd umount_cmd
   local candidates host export host_slug export_slug mount_root mountpoint source
   local showmount_output attempt_output findmnt_output listing_output
-  local version mounted mount_rc showmount_ok
+  local version mounted mount_rc showmount_ok mount_options probe_name probe_path
   local verified=false
+
+  probe_name="${NFS_WRITE_PROBE_NAME:-bidentwashere}"
+  if [[ "$probe_name" == */* || "$probe_name" == '.' || "$probe_name" == '..' ]]; then
+    probe_name='bidentwashere'
+  fi
 
   : > "$verified_file"
   candidates="$(nfs_mount_candidate_rows "$result_file" "$scope_file")"
@@ -306,7 +311,9 @@ run_nfs_mount_validation() {
     for version in 3 4; do
       attempt_output="$(mktemp "${TMPDIR:-/tmp}/bident_nfs_mount.XXXXXX")"
       mount_rc=0
-      nfs_mount_run_command "$NFS_MOUNT_TIMEOUT" true "$mount_cmd" -t nfs -o "ro,nosuid,nodev,noexec,soft,timeo=5,retrans=1,vers=${version}" "$source" "$mountpoint" > "$attempt_output" 2>&1 || mount_rc=$?
+      mount_options="rw,nosuid,nodev,noexec,soft,timeo=5,retrans=1,vers=${version}"
+      [[ "$version" == 3 ]] && mount_options="${mount_options},nolock"
+      nfs_mount_run_command "$NFS_MOUNT_TIMEOUT" true "$mount_cmd" -t nfs -o "$mount_options" "$source" "$mountpoint" > "$attempt_output" 2>&1 || mount_rc=$?
       if [[ "$mount_rc" -eq 0 ]]; then
         nfs_mount_run_command 10 true "$mountpoint_cmd" -q "$mountpoint" || mount_rc=$?
       fi
@@ -320,8 +327,17 @@ run_nfs_mount_validation() {
     done
 
     if [[ "$mounted" == true ]]; then
+      probe_path="${mountpoint}/${probe_name}"
       printf 'Mounted source: %s\n' "$source" >> "$result_file"
       printf 'Mounted location: %s\n' "$mountpoint" >> "$result_file"
+      printf 'Write probe directory: %s\n' "$probe_name" >> "$result_file"
+      if nfs_mount_run_command 15 true mkdir "$probe_path" >/dev/null 2>&1; then
+        printf 'Write probe (mkdir %s): succeeded; directory left in place\n' "$probe_name" >> "$result_file"
+        printf 'Write probe listing (mounted export):\n' >> "$result_file"
+        nfs_mount_run_command 10 false ls -la "$mountpoint" >> "$result_file" 2>/dev/null || true
+      else
+        printf 'Write probe (mkdir %s): not verified; mountability retained\n' "$probe_name" >> "$result_file"
+      fi
       if command_available findmnt; then
         findmnt_output="$(mktemp "${TMPDIR:-/tmp}/bident_findmnt.XXXXXX")"
         if nfs_mount_run_command 10 true findmnt -n -o SOURCE,TARGET,FSTYPE,OPTIONS "$mountpoint" > "$findmnt_output" 2>/dev/null; then
@@ -353,9 +369,9 @@ run_nfs_mount_validation() {
   awk '!seen[$0]++' "$verified_file" > "${verified_file}.tmp"
   mv "${verified_file}.tmp" "$verified_file"
   if [[ "$verified" == true ]]; then
-    printf 'NFS mount validation status: at least one read-only mount succeeded\n' >> "$result_file"
+    printf 'NFS mount validation status: at least one read/write mount succeeded\n' >> "$result_file"
   else
-    printf 'NFS mount validation status: no read-only mount succeeded\n' >> "$result_file"
+    printf 'NFS mount validation status: no read/write mount succeeded\n' >> "$result_file"
   fi
   rmdir "$mount_root" 2>/dev/null || true
 }
