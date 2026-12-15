@@ -57,6 +57,7 @@ default_result_label() {
   local msf_name
   if [[ "$result_name" == tomcat_ghostcat_tcp_8009.txt ]]; then printf 'Apache Tomcat AJP File Read (Ghostcat)'; return; fi
   if [[ "$result_name" == nbname_udp_137.txt ]]; then printf 'NetBIOS Information Disclosure'; return; fi
+  if [[ "$result_name" == nfsmount_tcp_2049.txt || "$result_name" == nfsmount_udp_2049.txt ]]; then printf 'NFS Share User Mountable'; return; fi
 
   if [[ "$result_name" =~ ^[A-Za-z0-9_]+_(tcp|udp)_[0-9]+\.txt$ ]]; then
     msf_name="${result_name%.txt}"
@@ -86,7 +87,7 @@ default_result_label() {
     s_ipmi.txt) printf 'IPMI NMAP Results' ;;
     ike_weak_encryption.txt) printf 'IKE VPN Peer Weak Encryption' ;;
     s_oracle.txt) printf 'Oracle NMAP Results' ;;
-    s_nfs.txt) printf 'NFS NMAP Results' ;;
+    s_nfs.txt|s_nfs_tcp.txt|s_nfs_udp.txt) printf 'NFS NMAP Results' ;;
     s_rdp.txt) printf 'RDP NMAP Results' ;;
     s_sip.txt) printf 'SIP NMAP Results' ;;
     s_vnc.txt) printf 'VNC NMAP Results' ;;
@@ -664,6 +665,10 @@ msf_finding_lines() {
     scope_file="${MSF_DIR}/targets_udp_623_ipmi_v20.txt"
     [[ -s "$scope_file" ]] || scope_file=""
   fi
+  if [[ "$kind" =~ ^nfsmount_(tcp|udp)_2049[.]txt$ ]]; then
+    scope_file="${MSF_DIR}/nfs_mount_verified_${BASH_REMATCH[1]}_2049.txt"
+    [[ -s "$scope_file" ]] || return 0
+  fi
   if [[ "$kind" == tomcat_ghostcat_tcp_8009.txt ]]; then
     command -v python3 >/dev/null 2>&1 || return 0
     python3 "${BIDENT_ROOT}/lib/ghostcat.py" read "$file" "${MSF_DIR}/targets_tcp_8009.txt" "$mode"
@@ -717,6 +722,7 @@ msf_finding_lines() {
       else if (kind ~ /^smb_ms17_010_/) found = good && lower ~ /(host is likely vulnerable|ms17-010.*(detected|vulnerable)|vulnerable.*ms17-010)/
       else if (kind ~ /^mssql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+version: [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?[[:space:]]*$/
       else if (kind ~ /^mysql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+is running mysql [0-9]+\.[0-9]+/
+      else if (kind ~ /^nfsmount_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+mountable[[:space:]]+nfs export:[[:space:]]+[^[:space:]]+/
       else if (kind ~ /^ipmi_version_/ && mode == "ipmi_v20") found = result && lower ~ /ipmi-2[.]0/
       else if (kind ~ /^ipmi_dumphashes_/) {
         found = good && lower ~ /hash found:[[:space:]]*/
@@ -1161,6 +1167,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "SMB Version Detection" "${MSF_RESULT_DIR}/smb_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability" "${MSF_RESULT_DIR}/smb_ms17_010_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MSSQL Version Detection" "${MSF_RESULT_DIR}/mssql_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"
   append_finding_glob_item "$temp_file" "Review" "MySQL Version Detection" "${MSF_RESULT_DIR}/mysql_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "IPMI v2.0 Password Hash Disclosure" "${MSF_RESULT_DIR}/ipmi_dumphashes_udp_623.txt"
   append_finding_glob_item "$temp_file" "Review" "Apache Tomcat AJP File Read (Ghostcat)" "${MSF_RESULT_DIR}/tomcat_ghostcat_tcp_8009.txt"
@@ -1517,7 +1524,8 @@ append_port_result_files() {
     udp/623) append_port_nmap_result "$outfile" s_ipmi.txt && appended=0 ;;
     tcp/1433) append_port_nmap_result "$outfile" db_mssql.txt && appended=0 ;;
     tcp/1521) append_port_nmap_result "$outfile" s_oracle.txt && appended=0 ;;
-    tcp/2049) append_port_nmap_result "$outfile" s_nfs.txt && appended=0 ;;
+    tcp/2049) append_port_nmap_result "$outfile" s_nfs_tcp.txt && appended=0 ;;
+    udp/2049) append_port_nmap_result "$outfile" s_nfs_udp.txt && appended=0 ;;
     tcp/3306) append_port_nmap_result "$outfile" db_mysql.txt && appended=0 ;;
     tcp/3389)
       append_port_nmap_result "$outfile" s_rdp.txt && appended=0

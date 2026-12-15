@@ -454,7 +454,12 @@ main() {
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script oracle-tns-version,oracle-sid-brute -p 1521 -oN ${NSE_DIR}/s_oracle.txt -iL "$(open_targets_file_for_ports tcp 1521 oracle)"
   
   run_if_open "NFS NSE" tcp "2049" \
-    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script nfs-ls,nfs-showmount,nfs-statfs -p 2049 -oN ${NSE_DIR}/s_nfs.txt -iL "$(open_targets_file_for_ports tcp 2049 nfs)" --open
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script nfs-ls,nfs-showmount,nfs-statfs -p 2049 -oN ${NSE_DIR}/s_nfs_tcp.txt -iL "$(open_targets_file_for_ports tcp 2049 nfs)" --open
+
+  if [[ "$NO_UDP" != true ]]; then
+    run_if_open "NFS NSE (UDP)" udp "2049" \
+      run_privileged nmap -d -n -sU -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script nfs-ls,nfs-showmount,nfs-statfs -p 2049 -oN ${NSE_DIR}/s_nfs_udp.txt -iL "$(open_targets_file_for_ports udp 2049 nfs)" --open
+  fi
   
   run_if_open "MySQL NSE" tcp "3306" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script mysql-audit,mysql-databases,mysql-dump-hashes,mysql-empty-password,mysql-enum,mysql-info,mysql-query,mysql-users,mysql-variables,mysql-vuln-cve2012-2122 -p 3306 -oN ${NSE_DIR}/db_mysql.txt -iL "$(open_targets_file_for_ports tcp 3306 mysql)" --open

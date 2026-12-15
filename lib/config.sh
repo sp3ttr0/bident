@@ -18,6 +18,7 @@ NSE_MIN_RATE="${NSE_MIN_RATE:-2000}"
 TIMING="${TIMING:-T4}"
 SCAN_POLL_SECONDS="${SCAN_POLL_SECONDS:-60}"
 TOOL_TIMEOUT="${TOOL_TIMEOUT:-0}"
+NFS_MOUNT_TIMEOUT="${NFS_MOUNT_TIMEOUT:-30}"
 SCRIPT_TIMEOUT="${SCRIPT_TIMEOUT-30m}"
 TLS_TIMEOUT=1800
 PORT_FLAG=""
@@ -52,7 +53,7 @@ MENTIONED_TCP_PORTS=(
   8000 8009 8080 8443
 )
 MENTIONED_UDP_PORTS=(
-  53 111 123 137 161 162 500 623 5060
+  53 111 123 137 161 162 500 623 2049 5060
 )
 
 CORE_TOOLS=(
@@ -60,7 +61,7 @@ CORE_TOOLS=(
 )
 
 OPTIONAL_TOOLS=(
-  netexec ssh-audit impacket-rpcdump rpcclient ldapsearch dig testssl sslscan
+  netexec ssh-audit impacket-rpcdump rpcclient ldapsearch dig showmount testssl sslscan
   ike-scan responder msfconsole
 )
 

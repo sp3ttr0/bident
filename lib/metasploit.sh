@@ -46,6 +46,12 @@ msf_append_module() {
     if [[ "$module" == auxiliary/scanner/smb/smb_version && "$port" == 139 ]]; then
       printf 'set SMBDirect false\n'
     fi
+    if [[ "$module" == auxiliary/scanner/nfs/nfsmount ]]; then
+      # Match the transport that discovered the NFS service and require the
+      # module's explicit mountability check before local validation.
+      printf 'set PROTOCOL %s\n' "$proto"
+      printf 'set Mountable true\n'
+    fi
     if [[ "$module" == auxiliary/scanner/ipmi/ipmi_dumphashes ]]; then
       # Capture the RAKP material without attempting online or offline
       # password cracking. The hash remains available in the saved evidence.
@@ -99,6 +105,9 @@ msf_add_port_modules() {
       ;;
     tcp/1433)
       msf_append_module "$rc_file" auxiliary/scanner/mssql/mssql_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/2049|udp/2049)
+      msf_append_module "$rc_file" auxiliary/scanner/nfs/nfsmount "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
     tcp/3306)
       msf_append_module "$rc_file" auxiliary/scanner/mysql/mysql_version "$proto" "$port" "$ssl_mode" "$targets_file"
@@ -176,6 +185,181 @@ msf_write_ipmi_v20_targets() {
   mv "${target_file}.tmp" "$target_file"
 }
 
+nfs_mount_run_command() {
+  local seconds="$1"
+  local privileged="$2"
+  shift 2
+
+  if command_available timeout; then
+    if [[ "$privileged" == true ]]; then
+      run_privileged timeout --preserve-status "$seconds" "$@"
+    else
+      timeout --preserve-status "$seconds" "$@"
+    fi
+  elif [[ "$privileged" == true ]]; then
+    run_privileged "$@"
+  else
+    "$@"
+  fi
+}
+
+nfs_mount_candidate_rows() {
+  local result_file="$1"
+  local scope_file="$2"
+
+  awk -v scope_file="$scope_file" '
+    BEGIN {
+      esc = sprintf("%c", 27)
+      while ((getline scoped_host < scope_file) > 0) {
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", scoped_host)
+        gsub(/^\[|\]$/, "", scoped_host)
+        allowed[scoped_host] = 1
+      }
+      close(scope_file)
+    }
+    {
+      line = $0
+      gsub(esc "\\[[0-?]*[ -/]*[@-~]", "", line)
+      if (line !~ /^\[\+\][[:space:]]+/) next
+      sub(/^\[\+\][[:space:]]+/, "", line)
+      host = line
+      sub(/[[:space:]].*$/, "", host)
+      gsub(/^\[|\]$/, "", host)
+      if (!(host in allowed)) next
+      sub(/^[^[:space:]]+[[:space:]]+Mountable[[:space:]]+NFS[[:space:]]+Export:[[:space:]]*/, "", line)
+      sub(/[[:space:]]+\[[^][]*\][[:space:]]*$/, "", line)
+      if (line !~ /^\// || line ~ /[\r\n]/) next
+      key = host SUBSEP line
+      if (!seen[key]++) print host "\t" line
+    }
+  ' "$result_file"
+}
+
+run_nfs_mount_validation() {
+  local result_file="$1"
+  local proto="$2"
+  local port="$3"
+  local scope_file="${MSF_DIR}/targets_${proto}_${port}.txt"
+  local verified_file="${MSF_DIR}/nfs_mount_verified_${proto}_${port}.txt"
+  local showmount_cmd mount_cmd mountpoint_cmd umount_cmd
+  local candidates host export host_slug export_slug mount_root mountpoint source
+  local showmount_output attempt_output findmnt_output listing_output
+  local version mounted mount_rc showmount_ok
+  local verified=false
+
+  : > "$verified_file"
+  candidates="$(nfs_mount_candidate_rows "$result_file" "$scope_file")"
+  if [[ -z "$candidates" ]]; then
+    printf '\nNFS mount validation status: no mountable export candidates\n' >> "$result_file"
+    return 0
+  fi
+
+  if ! showmount_cmd="$(resolve_command showmount)" ||
+     ! mount_cmd="$(resolve_command mount)" ||
+     ! mountpoint_cmd="$(resolve_command mountpoint)" ||
+     ! umount_cmd="$(resolve_command umount)"; then
+    printf '\nNFS mount validation status: incomplete (showmount, mount, mountpoint, and umount are required)\n' >> "$result_file"
+    return 0
+  fi
+
+  mount_root="$(mktemp -d "${MSF_DIR}/nfs_mount_checks.XXXXXX")" || {
+    printf '\nNFS mount validation status: incomplete (could not create a local mount directory)\n' >> "$result_file"
+    return 0
+  }
+
+  while IFS=$'\t' read -r host export; do
+    [[ -n "$host" && -n "$export" ]] || continue
+    host_slug="$(printf '%s' "$host" | tr -c 'A-Za-z0-9._-' '_' | sed 's/^_*//; s/_*$//')"
+    export_slug="$(printf '%s' "$export" | tr -c 'A-Za-z0-9._-' '_' | sed 's/^_*//; s/_*$//')"
+    [[ -n "$host_slug" ]] || host_slug='host'
+    [[ -n "$export_slug" ]] || export_slug='export'
+    mountpoint="${mount_root}/${host_slug}_${export_slug}"
+    mkdir -p "$mountpoint"
+    if [[ "$host" == *:* ]]; then
+      source="[${host}]:${export}"
+    else
+      source="${host}:${export}"
+    fi
+
+    printf '\nNFS mount validation: %s:%s\n' "$host" "$port" >> "$result_file"
+    printf 'Export candidate: %s\n' "$export" >> "$result_file"
+    printf 'Local mount point: %s\n' "$mountpoint" >> "$result_file"
+    printf 'Command: showmount -e %s\n' "$host" >> "$result_file"
+    showmount_output="$(mktemp "${TMPDIR:-/tmp}/bident_showmount.XXXXXX")"
+    showmount_ok=false
+    if nfs_mount_run_command "$NFS_MOUNT_TIMEOUT" false "$showmount_cmd" -e "$host" > "$showmount_output" 2>/dev/null; then
+      showmount_ok=true
+      printf 'showmount status: succeeded\n' >> "$result_file"
+      sed -n '1,200p' "$showmount_output" >> "$result_file"
+    else
+      printf 'showmount status: not verified\n' >> "$result_file"
+    fi
+    if [[ "$showmount_ok" == true ]] && ! awk -v wanted="$export" '$1 == wanted {found=1} END {exit !found}' "$showmount_output"; then
+      printf 'Export status: not listed by showmount\n' >> "$result_file"
+      rm -f "$showmount_output"
+      rmdir "$mountpoint" 2>/dev/null || true
+      continue
+    fi
+    rm -f "$showmount_output"
+
+    mounted=false
+    for version in 3 4; do
+      attempt_output="$(mktemp "${TMPDIR:-/tmp}/bident_nfs_mount.XXXXXX")"
+      mount_rc=0
+      nfs_mount_run_command "$NFS_MOUNT_TIMEOUT" true "$mount_cmd" -t nfs -o "ro,nosuid,nodev,noexec,soft,timeo=5,retrans=1,vers=${version}" "$source" "$mountpoint" > "$attempt_output" 2>&1 || mount_rc=$?
+      if [[ "$mount_rc" -eq 0 ]]; then
+        nfs_mount_run_command 10 true "$mountpoint_cmd" -q "$mountpoint" || mount_rc=$?
+      fi
+      if [[ "$mount_rc" -eq 0 ]]; then
+        mounted=true
+        printf 'Mount attempt NFSv%s: succeeded\n' "$version" >> "$result_file"
+        break
+      fi
+      printf 'Mount attempt NFSv%s: not verified (exit %s)\n' "$version" "$mount_rc" >> "$result_file"
+      rm -f "$attempt_output"
+    done
+
+    if [[ "$mounted" == true ]]; then
+      printf 'Mounted source: %s\n' "$source" >> "$result_file"
+      printf 'Mounted location: %s\n' "$mountpoint" >> "$result_file"
+      if command_available findmnt; then
+        findmnt_output="$(mktemp "${TMPDIR:-/tmp}/bident_findmnt.XXXXXX")"
+        if nfs_mount_run_command 10 true findmnt -n -o SOURCE,TARGET,FSTYPE,OPTIONS "$mountpoint" > "$findmnt_output" 2>/dev/null; then
+          printf 'findmnt:\n' >> "$result_file"
+          cat "$findmnt_output" >> "$result_file"
+        fi
+        rm -f "$findmnt_output"
+      fi
+      if nfs_mount_run_command 10 false ls -ld "$mountpoint" >> "$result_file" 2>/dev/null; then
+        printf 'Directory listing (metadata only):\n' >> "$result_file"
+        listing_output="$(mktemp "${TMPDIR:-/tmp}/bident_nfs_listing.XXXXXX")"
+        nfs_mount_run_command 15 false find "$mountpoint" -maxdepth 1 -mindepth 1 -printf '%M %u:%g %p\n' > "$listing_output" 2>/dev/null || true
+        sed -n '1,100p' "$listing_output" >> "$result_file"
+        rm -f "$listing_output"
+      fi
+      if nfs_mount_run_command 15 true "$umount_cmd" "$mountpoint"; then
+        printf 'Unmount status: succeeded\n' >> "$result_file"
+        printf '%s\n' "$host" >> "$verified_file"
+        verified=true
+      else
+        printf 'Unmount status: incomplete; host was not promoted\n' >> "$result_file"
+        nfs_mount_run_command 10 true "$umount_cmd" -l "$mountpoint" >/dev/null 2>&1 || true
+      fi
+    fi
+    rm -f "$attempt_output"
+    rmdir "$mountpoint" 2>/dev/null || true
+  done <<< "$candidates"
+
+  awk '!seen[$0]++' "$verified_file" > "${verified_file}.tmp"
+  mv "${verified_file}.tmp" "$verified_file"
+  if [[ "$verified" == true ]]; then
+    printf 'NFS mount validation status: at least one read-only mount succeeded\n' >> "$result_file"
+  else
+    printf 'NFS mount validation status: no read-only mount succeeded\n' >> "$result_file"
+  fi
+  rmdir "$mount_root" 2>/dev/null || true
+}
+
 run_msf_auxiliary_checks() {
   local open_tsv="targets_with_open_ports/open_ports_all.tsv"
   local index_rc_file="${MSF_DIR}/metasploit_auxiliary.rc"
@@ -219,7 +403,7 @@ run_msf_auxiliary_checks() {
     previous_key="$key"
 
     case "$key" in
-      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
+      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/2049|udp/2049|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -284,6 +468,9 @@ run_msf_auxiliary_checks() {
     printf '\nBident Metasploit process exit: %s\n' "$status" >> "$result_file"
     if [[ "${rc_labels[$index]}" == 'tcp/8009 tomcat_ghostcat' ]]; then
       msf_collect_ghostcat_loot "$result_file" "${MSF_DIR}/targets_tcp_8009.txt"
+    fi
+    if [[ "${rc_labels[$index]}" == 'tcp/2049 nfsmount' || "${rc_labels[$index]}" == 'udp/2049 nfsmount' ]]; then
+      run_nfs_mount_validation "$result_file" "${rc_labels[$index]%%/*}" 2049
     fi
     cat "$result_file" >> "${MSF_DIR}/msfconsole.log"
     printf '%s\t%s\n' "${rc_labels[$index]}" "$status" >> "${MSF_DIR}/run_status.tsv"
@@ -358,6 +545,7 @@ msf_finding_title() {
     smb_version_*) printf 'SMB Version Detection' ;;
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;
     mssql_version_*) printf 'MSSQL Version Detection' ;;
+    nfsmount_*) printf 'NFS Share User Mountable' ;;
     mysql_version_*) printf 'MySQL Version Detection' ;;
     ipmi_version_*) printf 'IPMI Version Detection' ;;
     ipmi_dumphashes_*) printf 'IPMI v2.0 Password Hash Disclosure' ;;
