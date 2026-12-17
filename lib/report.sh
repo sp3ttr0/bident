@@ -721,6 +721,7 @@ msf_finding_lines() {
       else if (kind ~ /^smb_version_/) found = result && lower ~ /^\[[+*]\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+smb detected \(versions: [123](, [123])*\)/
       else if (kind ~ /^smb_ms17_010_/) found = good && lower ~ /(host is likely vulnerable|ms17-010.*(detected|vulnerable)|vulnerable.*ms17-010)/
       else if (kind ~ /^mssql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+version: [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?[[:space:]]*$/
+      else if (kind ~ /^tnspoison_checker_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:[0-9]+([[:space:]]+-)?[[:space:]]+is vulnerable[[:space:]]*$/
       else if (kind ~ /^mysql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+is running mysql [0-9]+\.[0-9]+/
       else if (kind ~ /^nfsmount_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+mountable[[:space:]]+nfs export:[[:space:]]+[^[:space:]]+/
       else if (kind ~ /^ipmi_version_/ && mode == "ipmi_v20") found = result && lower ~ /ipmi-2[.]0/
@@ -1167,6 +1168,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "SMB Version Detection" "${MSF_RESULT_DIR}/smb_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability" "${MSF_RESULT_DIR}/smb_ms17_010_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MSSQL Version Detection" "${MSF_RESULT_DIR}/mssql_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "Oracle TNS Listener Remote Poisoning" "${MSF_RESULT_DIR}/tnspoison_checker_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"
   append_finding_glob_item "$temp_file" "Review" "MySQL Version Detection" "${MSF_RESULT_DIR}/mysql_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "IPMI v2.0 Password Hash Disclosure" "${MSF_RESULT_DIR}/ipmi_dumphashes_udp_623.txt"

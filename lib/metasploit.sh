@@ -106,6 +106,9 @@ msf_add_port_modules() {
     tcp/1433)
       msf_append_module "$rc_file" auxiliary/scanner/mssql/mssql_version "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
+    tcp/1521)
+      msf_append_module "$rc_file" auxiliary/scanner/oracle/tnspoison_checker "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
     tcp/2049|udp/2049)
       msf_append_module "$rc_file" auxiliary/scanner/nfs/nfsmount "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
@@ -419,7 +422,7 @@ run_msf_auxiliary_checks() {
     previous_key="$key"
 
     case "$key" in
-      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/2049|udp/2049|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
+      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -561,6 +564,7 @@ msf_finding_title() {
     smb_version_*) printf 'SMB Version Detection' ;;
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;
     mssql_version_*) printf 'MSSQL Version Detection' ;;
+    tnspoison_checker_*) printf 'Oracle TNS Listener Remote Poisoning' ;;
     nfsmount_*) printf 'NFS Share User Mountable' ;;
     mysql_version_*) printf 'MySQL Version Detection' ;;
     ipmi_version_*) printf 'IPMI Version Detection' ;;
