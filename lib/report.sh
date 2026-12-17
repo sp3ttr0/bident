@@ -409,6 +409,9 @@ finding_file_has_verified_evidence() {
     "Weak SSH Ciphers")
       [[ -n "$(ssh_weak_cipher_rows "$source_file")" ]]
       ;;
+    "SSHv1 Enabled")
+      [[ -n "$(sshv1_enabled_rows "$source_file")" ]]
+      ;;
     "Exposed RPC Services")
       grep -Eiq '(^Protocol:|^Provider:|^[[:space:]]*[0-9a-fA-F-]{36}|ncacn_|MS-RPCE|uuid)' "$source_file" &&
         ! grep -Eiq 'connection refused|NT_STATUS_|failed|error|timed out|No route to host' "$source_file"
@@ -469,6 +472,28 @@ append_ssh_weak_cipher_finding() {
     printf '</pre>'
     print_raw_evidence_link "$source_file"
     printf '</details>\n'
+    printf '    </details></li>\n'
+  } >> "$outfile"
+}
+
+append_sshv1_finding() {
+  local outfile="$1" source_file="${TOOL_DIR}/ssh-audit_results.txt"
+  local rows valid_endpoints target_count
+  [[ -s "$source_file" ]] || return 0
+  rows="$(sshv1_enabled_rows "$source_file" | cut -f1 | sort -u)"
+  valid_endpoints="$(printf '%s\n' "$rows" | verified_ip_port_lines | sort -u)"
+  [[ -n "$valid_endpoints" ]] || return 0
+  target_count="$(printf '%s\n' "$valid_endpoints" | awk 'NF {n++} END {print n+0}')"
+  {
+    printf '    <li><details class="finding-panel">\n'
+    printf '      <summary><div><strong>SSHv1 Enabled</strong><span>%s affected host(s)</span></div></summary>\n' "$target_count"
+    append_affected_endpoint_list "$valid_endpoints"
+    printf '      <details class="artifact"><summary>Full Evidence — %s</summary>' "$(html_escape_text "$source_file")"
+    printf '<pre class="finding-evidence">'
+    html_escape_file_preview "$source_file"
+    printf '</pre><div class="raw-evidence-footer">'
+    print_raw_evidence_link "$source_file"
+    printf '</div></details>\n'
     printf '    </details></li>\n'
   } >> "$outfile"
 }
@@ -1154,6 +1179,7 @@ append_findings_summary_section() {
 
   temp_file="$(mktemp "${TMPDIR:-/tmp}/bident_findings.XXXXXX")"
   append_ssh_weak_cipher_finding "$temp_file"
+  append_sshv1_finding "$temp_file"
   append_tls_findings_summary "$temp_file"
   append_finding_item "$temp_file" "Review" "Exposed RPC Services" "${TOOL_DIR}/s_rpcdump_135.txt"
   append_finding_item "$temp_file" "Review" "Unauthenticated Remote Procedure Call" "${TOOL_DIR}/s_rpcclient_135.txt"

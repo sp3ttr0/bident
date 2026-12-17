@@ -46,6 +46,52 @@ ssh_weak_cipher_rows() {
   ' "$file"
 }
 
+# Emit unique endpoint/evidence pairs when ssh-audit explicitly reports that
+# the legacy SSH protocol 1 is enabled. Endpoint context comes from the
+# command header so a marker from one target cannot be attributed to another.
+sshv1_enabled_rows() {
+  local file="$1" default_endpoint="${2:-}"
+  awk -v endpoint="$default_endpoint" '
+    BEGIN { esc = sprintf("%c", 27) }
+    function flush(j, key) {
+      if (enabled && !failed && endpoint != "") {
+        key = endpoint SUBSEP marker
+        if (!seen[key]++) print endpoint "\t" marker
+      }
+      enabled=0; failed=0; marker=""
+    }
+    function set_endpoint(target, port) {
+      gsub(/\\/, "", target)
+      if (target ~ /^\[[^]]+\]:[0-9]+$/ || target ~ /^[^:]+:[0-9]+$/) return target
+      if (target ~ /:/ && target !~ /^\[/) return "[" target "]:" port
+      return target ":" port
+    }
+    {
+      gsub(esc "\\[[0-?]*[ -/]*[@-~]", "")
+      gsub(/\[[0-9;]*m/, "")
+      if ($0 ~ /^===== /) { flush(); endpoint = ""; next }
+      if ($0 ~ /^Command:/) {
+        flush()
+        endpoint=""; target=""; port="22"; command_seen=0
+        for (i=2; i<=NF; i++) {
+          if ($i ~ /(^|\/)ssh-audit$/) { command_seen=1; continue }
+          if (!command_seen) continue
+          if ($i == "-p" || $i == "--port") { port=$(++i); continue }
+          if ($i ~ /^--port=/) { port=$i; sub(/^--port=/, "", port); continue }
+          if ($i !~ /^-/) target=$i
+        }
+        if (command_seen && target != "" && port ~ /^[0-9]+$/ && port > 0 && port <= 65535) endpoint=set_endpoint(target, port)
+        next
+      }
+      if (tolower($0) ~ /connection refused|connection reset|no route to host|timed out|unable to connect|error:|traceback/) failed=1
+      if ($0 ~ /\[(fail|warn)\][[:space:]]+.*\(gen\)[[:space:]]+protocol[[:space:]]+SSH[- ]?1[[:space:]]+enabled/) {
+        enabled=1; marker=$0
+      }
+    }
+    END { flush() }
+  ' "$file"
+}
+
 start_scan_timing() {
   SCAN_STARTED_AT="$(date '+%Y-%m-%d %H:%M:%S %Z (%z)')"
   SCAN_START_SECONDS=$SECONDS

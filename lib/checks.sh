@@ -115,6 +115,9 @@ result_output_has_finding() {
     "Weak SSH Ciphers")
       [[ -n "$(ssh_weak_cipher_rows "$result_file" 'current-target:22')" ]]
       ;;
+    "SSHv1 Enabled")
+      [[ -n "$(sshv1_enabled_rows "$result_file" 'current-target:22')" ]]
+      ;;
     "Exposed RPC Services")
       grep -Eiq '(^Protocol:|^Provider:|^[[:space:]]*[0-9a-fA-F-]{36}|ncacn_|MS-RPCE|uuid)' "$result_file" &&
         ! grep -Eiq 'connection refused|NT_STATUS_|failed|error|timed out|No route to host' "$result_file"
@@ -491,10 +494,13 @@ run_ssh_audit_check() {
   local temp_output
   local ssh_audit_cmd
   local finding_found=false
+  local cipher_found=false
+  local sshv1_found=false
   local incomplete=false
   local total_targets=0
   local completed_targets=0
   rm -f "${TOOL_DIR}/ssh_weak_cipher_targets.txt"
+  rm -f "${TOOL_DIR}/sshv1_enabled_targets.txt"
 
   if ! has_open_port tcp 22; then
     return
@@ -518,6 +524,8 @@ run_ssh_audit_check() {
 
   while IFS= read -r target; do
     [[ -n "${target:-}" ]] || continue
+    local target_cipher_found=false
+    local target_sshv1_found=false
     temp_output="$(mktemp "${TMPDIR:-/tmp}/bident_check.XXXXXX")"
     if ! run_external_capture "ssh-audit" "$temp_output" "$ssh_audit_cmd" "$target"; then
       incomplete=true
@@ -528,6 +536,15 @@ run_ssh_audit_check() {
     fi
     if result_output_has_finding "Weak SSH Ciphers" "$temp_output"; then
       finding_found=true
+      cipher_found=true
+      target_cipher_found=true
+    fi
+    if result_output_has_finding "SSHv1 Enabled" "$temp_output"; then
+      finding_found=true
+      sshv1_found=true
+      target_sshv1_found=true
+    fi
+    if [[ "$target_cipher_found" == true || "$target_sshv1_found" == true ]]; then
       append_command_header ${TOOL_DIR}/ssh-audit_results.txt "$ssh_audit_cmd" "$target"
       cat "$temp_output" >> ${TOOL_DIR}/ssh-audit_results.txt
     fi
@@ -537,12 +554,23 @@ run_ssh_audit_check() {
   done < "$targets_file"
 
   if [[ "$finding_found" == true ]]; then
-    if [[ -n "$(ssh_weak_cipher_rows "${TOOL_DIR}/ssh-audit_results.txt" | cut -f1 | verified_ip_port_lines)" ]]; then
+    local weak_verified sshv1_verified
+    weak_verified="$(ssh_weak_cipher_rows "${TOOL_DIR}/ssh-audit_results.txt" | cut -f1 | verified_ip_port_lines | sort -u)"
+    sshv1_verified="$(sshv1_enabled_rows "${TOOL_DIR}/ssh-audit_results.txt" | cut -f1 | verified_ip_port_lines | sort -u)"
+    if [[ -n "$weak_verified" ]]; then
       printf '%s[+] Weak SSH Ciphers: Found and verified.%s\n' "$CLR_GREEN" "$CLR_RESET"
+      printf '%s\n' "$weak_verified" > "${TOOL_DIR}/ssh_weak_cipher_targets.txt"
     fi
-    ssh_weak_cipher_rows "${TOOL_DIR}/ssh-audit_results.txt" | cut -f1 | sort -u > "${TOOL_DIR}/ssh_weak_cipher_targets.txt"
+    if [[ -n "$sshv1_verified" ]]; then
+      printf '%s[+] SSHv1 Enabled: Found and verified.%s\n' "$CLR_GREEN" "$CLR_RESET"
+      printf '%s\n' "$sshv1_verified" > "${TOOL_DIR}/sshv1_enabled_targets.txt"
+    fi
+    if [[ -z "$weak_verified" && -z "$sshv1_verified" ]]; then
+      rm -f "${TOOL_DIR}/ssh-audit_results.txt"
+      if [[ "$incomplete" == true ]]; then printf '%sssh-audit: Incomplete; one or more hosts could not be checked.%s\n' "$CLR_YELLOW" "$CLR_RESET"; fi
+    fi
   else
-    rm -f ${TOOL_DIR}/ssh-audit_results.txt
+    rm -f "${TOOL_DIR}/ssh-audit_results.txt"
     if [[ "$incomplete" == true ]]; then printf '%sssh-audit: Incomplete; one or more hosts could not be checked.%s\n' "$CLR_YELLOW" "$CLR_RESET"; fi
   fi
 }
