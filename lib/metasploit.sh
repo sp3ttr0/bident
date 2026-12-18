@@ -35,6 +35,7 @@ msf_append_module() {
   local port="$4"
   local ssl_mode="$5"
   local targets_file="$6"
+  local domain="${7:-}"
 
   {
     printf 'use %s\n' "$module"
@@ -56,6 +57,11 @@ msf_append_module() {
       # Capture the RAKP material without attempting online or offline
       # password cracking. The hash remains available in the saved evidence.
       printf 'set CRACK_COMMON false\n'
+    fi
+    if [[ "$module" == auxiliary/gather/kerberos_enumusers ]]; then
+      [[ -n "$domain" ]] && printf 'set DOMAIN %s\n' "$(msf_quote_value "$domain")"
+      printf 'set USER_FILE %s\n' "$(msf_quote_value "$(msf_absolute_path "$KERBEROS_USER_WORDLIST")")"
+      printf 'set Timeout %s\n' "$MSF_TCP_TIMEOUT"
     fi
     printf 'set THREADS %s\n' "$MSF_THREADS"
     if [[ "$module" == "auxiliary/scanner/snmp/snmp_login" ]]; then
@@ -118,6 +124,10 @@ msf_add_port_modules() {
     tcp/8009)
       msf_append_module "$rc_file" auxiliary/admin/http/tomcat_ghostcat "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
+    tcp/88)
+      # Kerberos enumeration is queued per LDAP-derived realm by the
+      # Metasploit workflow; a single mixed-domain job would be unsafe.
+      ;;
     tcp/3389)
       msf_append_module "$rc_file" auxiliary/scanner/rdp/rdp_scanner "$proto" "$port" "$ssl_mode" "$targets_file"
       msf_append_module "$rc_file" auxiliary/scanner/rdp/cve_2019_0708_bluekeep "$proto" "$port" "$ssl_mode" "$targets_file"
@@ -140,6 +150,57 @@ msf_add_port_modules() {
       msf_append_module "$rc_file" auxiliary/scanner/ipmi/ipmi_version "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
   esac
+}
+
+msf_write_kerberos_realm_targets() {
+  local open_tsv="$1"
+  local manifest="$2"
+  local allowed realm_rows host realm realm_slug target_file
+
+  : > "$manifest"
+  allowed="$(mktemp "${TMPDIR:-/tmp}/bident_kerberos_allowed.XXXXXX")"
+  realm_rows="$(mktemp "${TMPDIR:-/tmp}/bident_kerberos_realm_rows.XXXXXX")"
+  awk -F '\t' 'NR > 1 && $2 == "tcp" && $3 == "88" {print $1}' "$open_tsv" | awk '!seen[$0]++' > "$allowed"
+  kerberos_realm_rows \
+    | awk -F '\t' '
+        NR == FNR {allowed[$1]=1; next}
+        allowed[$1] {
+          key=$1 SUBSEP $2
+          if (!seen[key]++) {
+            if (!($1 in order)) order[++count_hosts]=$1
+            count_realms[$1]++
+            realm_for_host[$1]=$2
+          }
+        }
+        END {
+          for (i=1; i<=count_hosts; i++) {
+            host=order[i]
+            if (count_realms[host] == 1) print host "\t" realm_for_host[host]
+          }
+        }
+      ' "$allowed" - > "$realm_rows"
+
+  rm -f "${MSF_DIR}"/targets_tcp_88_*.txt
+  : > "${MSF_DIR}/targets_tcp_88.txt"
+  while IFS=$'\t' read -r host realm; do
+    [[ -n "$host" && -n "$realm" ]] || continue
+    printf '%s\n' "$host" >> "${MSF_DIR}/targets_tcp_88.txt"
+    realm_slug="$(printf '%s' "$realm" | tr -c 'A-Za-z0-9_' '_')"
+    target_file="${MSF_DIR}/targets_tcp_88_${realm_slug}.txt"
+    if [[ ! -f "$target_file" ]]; then
+      : > "$target_file"
+      printf '%s\t%s\n' "$realm" "$target_file" >> "$manifest"
+    fi
+    printf '%s\n' "$host" >> "$target_file"
+  done < "$realm_rows"
+  for target_file in "${MSF_DIR}"/targets_tcp_88_*.txt; do
+    [[ -s "$target_file" ]] || continue
+    awk '!seen[$0]++' "$target_file" > "${target_file}.tmp"
+    mv "${target_file}.tmp" "$target_file"
+  done
+  awk -F '\t' '!seen[$0]++' "$manifest" > "${manifest}.tmp"
+  mv "${manifest}.tmp" "$manifest"
+  rm -f "$allowed" "$realm_rows"
 }
 
 msf_write_targets_file() {
@@ -379,6 +440,33 @@ run_nfs_mount_validation() {
   rmdir "$mount_root" 2>/dev/null || true
 }
 
+msf_queue_module_job() {
+  local module="$1"
+  local proto="$2"
+  local port="$3"
+  local targets_file="$4"
+  local result_suffix="${5:-}"
+  local domain="${6:-}"
+  local module_slug job_rc result_file
+
+  module_slug="$(msf_module_slug "$module")"
+  job_rc="${MSF_DIR}/metasploit_auxiliary_${module_slug}_${proto}_${port}${result_suffix}.rc"
+  result_file="${MSF_RESULT_DIR}/${module_slug}_${proto}_${port}${result_suffix}.txt"
+  : > "$job_rc"
+  msf_append_module "$job_rc" "$module" "$proto" "$port" false "$targets_file" "$domain"
+  msf_append_exit "$job_rc"
+  printf 'resource %s\n' "$(msf_quote_value "$(msf_absolute_path "$job_rc")")" >> "$index_rc_file"
+  rc_files+=("$job_rc")
+  result_files+=("$result_file")
+  if [[ -n "$domain" ]]; then
+    rc_labels+=("${proto}/${port} ${module_slug} [${domain}]")
+  else
+    rc_labels+=("${proto}/${port} ${module_slug}")
+  fi
+  rc_module_counts+=(1)
+  module_count=$((module_count + 1))
+}
+
 run_msf_auxiliary_checks() {
   local open_tsv="targets_with_open_ports/open_ports_all.tsv"
   local index_rc_file="${MSF_DIR}/metasploit_auxiliary.rc"
@@ -397,6 +485,7 @@ run_msf_auxiliary_checks() {
   local index=0
   local status=0
   local module module_slug job_rc result_file
+  local kerberos_manifest kerberos_realm kerberos_targets kerberos_slug
   local ipmi_version_result_file ipmi_v20_targets ipmi_job_rc ipmi_result_file ipmi_rc_label ipmi_target_file
   local result_files=()
 
@@ -414,6 +503,8 @@ run_msf_auxiliary_checks() {
   : > "$index_rc_file"
   : > "${MSF_DIR}/msfconsole.log"
   : > "${MSF_DIR}/run_status.tsv"
+  kerberos_manifest="${MSF_DIR}/kerberos_realm_targets.tsv"
+  msf_write_kerberos_realm_targets "$open_tsv" "$kerberos_manifest"
 
   while IFS=$'\t' read -r proto port; do
     [[ -n "${proto:-}" && -n "${port:-}" ]] || continue
@@ -422,6 +513,13 @@ run_msf_auxiliary_checks() {
     previous_key="$key"
 
     case "$key" in
+      tcp/88)
+        while IFS=$'\t' read -r kerberos_realm kerberos_targets; do
+          [[ -n "$kerberos_realm" && -s "$kerberos_targets" ]] || continue
+          kerberos_slug="$(printf '%s' "$kerberos_realm" | tr -c 'A-Za-z0-9_' '_')"
+          msf_queue_module_job auxiliary/gather/kerberos_enumusers tcp 88 "$kerberos_targets" "_${kerberos_slug}" "$kerberos_realm"
+        done < "$kerberos_manifest"
+        ;;
       tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
@@ -434,18 +532,7 @@ run_msf_auxiliary_checks() {
         if [[ "$port_module_count" -gt 0 ]]; then
           # Each process owns one module, so stdout/stderr cannot cross modules.
           while IFS= read -r module; do
-            module_slug="$(msf_module_slug "$module")"
-            job_rc="${MSF_DIR}/metasploit_auxiliary_${module_slug}_${proto}_${port}.rc"
-            result_file="${MSF_RESULT_DIR}/${module_slug}_${proto}_${port}.txt"
-            : > "$job_rc"
-            msf_append_module "$job_rc" "$module" "$proto" "$port" false "$target_file"
-            msf_append_exit "$job_rc"
-            printf 'resource %s\n' "$(msf_quote_value "$(msf_absolute_path "$job_rc")")" >> "$index_rc_file"
-            rc_files+=("$job_rc")
-            result_files+=("$result_file")
-            rc_labels+=("${proto}/${port} ${module_slug}")
-            rc_module_counts+=(1)
-            module_count=$((module_count + 1))
+            msf_queue_module_job "$module" "$proto" "$port" "$target_file"
           done < <(awk '/^use / {print $2}' "$rc_file")
           msf_append_exit "$rc_file"
         else
@@ -563,6 +650,7 @@ msf_finding_title() {
     smtp_relay_*) printf 'SMTP Open Relay' ;;
     smb_version_*) printf 'SMB Version Detection' ;;
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;
+    kerberos_enumusers_*) printf 'Kerberos Domain Username Enumeration' ;;
     mssql_version_*) printf 'MSSQL Version Detection' ;;
     tnspoison_checker_*) printf 'Oracle TNS Listener Remote Poisoning' ;;
     nfsmount_*) printf 'NFS Share User Mountable' ;;

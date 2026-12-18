@@ -45,6 +45,8 @@ Put the hosts to assess in `scope.txt`. Run `./bident.sh --help` for all options
 
 The bundled `wordlists/usernames.txt` is used for Kerberos username enumeration only when a matching LDAP domain/realm is present in saved Nmap service/version results. Runtime outputs remain in the results folder.
 
+When TCP/88 and TCP/389 are open on the same host, Bident can run the Metasploit `auxiliary/gather/kerberos_enumusers` module with that LDAP domain and report verified usernames in Findings Summary.
+
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.

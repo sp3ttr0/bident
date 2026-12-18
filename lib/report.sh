@@ -681,7 +681,7 @@ append_finding_item() {
 # The HTML renderer also normalizes ANSI sequences before classification.
 msf_finding_lines() {
   local file="$1" kind="${1##*/}" mode="${2:-evidence}" port="" scope_file=""
-  if [[ "$kind" =~ _(tcp|udp)_([0-9]+)[.]txt$ ]]; then
+  if [[ "$kind" =~ _(tcp|udp)_([0-9]+)(_[A-Za-z0-9_-]+)?[.]txt$ ]]; then
     port="${BASH_REMATCH[2]}"
     scope_file="${MSF_DIR}/targets_${BASH_REMATCH[1]}_${port}.txt"
     [[ -s "$scope_file" ]] || scope_file=""
@@ -744,6 +744,7 @@ msf_finding_lines() {
       if (kind ~ /^ftp_anonymous_/) found = good && lower ~ /anonymous.*(allowed|enabled|login|read|write)|logged in successfully/
       else if (kind ~ /^smtp_relay_/) found = good && lower ~ /(open.*relay.*detected|relay.*(accepted|allowed|successful))/
       else if (kind ~ /^smb_version_/) found = result && lower ~ /^\[[+*]\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+smb detected \(versions: [123](, [123])*\)/
+      else if (kind ~ /^kerberos_enumusers_/) found = good && lower ~ /user:[[:space:]]*"[^"]+"[[:space:]]+(is present|does not require preauthentication)/
       else if (kind ~ /^smb_ms17_010_/) found = good && lower ~ /(host is likely vulnerable|ms17-010.*(detected|vulnerable)|vulnerable.*ms17-010)/
       else if (kind ~ /^mssql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+version: [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?[[:space:]]*$/
       else if (kind ~ /^tnspoison_checker_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:[0-9]+([[:space:]]+-)?[[:space:]]+is vulnerable[[:space:]]*$/
@@ -1193,6 +1194,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "SMTP Open Relay" "${MSF_RESULT_DIR}/smtp_relay_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "SMB Version Detection" "${MSF_RESULT_DIR}/smb_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability" "${MSF_RESULT_DIR}/smb_ms17_010_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "Kerberos Domain Username Enumeration" "${MSF_RESULT_DIR}/kerberos_enumusers_tcp_88_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MSSQL Version Detection" "${MSF_RESULT_DIR}/mssql_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Oracle TNS Listener Remote Poisoning" "${MSF_RESULT_DIR}/tnspoison_checker_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"
