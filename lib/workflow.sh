@@ -1,3 +1,77 @@
+run_kerberos_nse_check() {
+  local open_targets realm_file realm targets_file output_file
+  local temp_root realm_slug index=0 ran=0
+  local kerberos_log="${LOG_DIR}/nse_Kerberos_NSE.log"
+
+  printf '%sChecking Kerberos (%s)%s\n' "$CLR_CYAN" "88" "$CLR_RESET"
+  if ! has_open_port tcp 88; then
+    printf '%sNo Kerberos (88) Found%s\n' "$CLR_YELLOW" "$CLR_RESET"
+    return 0
+  fi
+  printf '%sRunning Kerberos NSE:%s Detected Open tcp Port(s): (88)\n' "$CLR_CYAN" "$CLR_RESET"
+
+  rm -f "${NSE_DIR}/s_kerberos.txt" "$kerberos_log"
+  if [[ ! -s "$KERBEROS_USER_WORDLIST" ]]; then
+    printf '%sKerberos NSE: Incomplete: default username wordlist is unavailable. Details: %s%s\n' \
+      "$CLR_YELLOW" "$KERBEROS_USER_WORDLIST" "$CLR_RESET"
+    return 0
+  fi
+
+  open_targets="$(open_targets_file_for_ports tcp 88 kerberos)"
+  realm_file="$(mktemp "${TMPDIR:-/tmp}/bident_kerberos_realms.XXXXXX")"
+  kerberos_realm_rows \
+    | awk -F '\t' '
+        NR == FNR {allowed[$1]=1; next}
+        allowed[$1] {
+          key=$1 SUBSEP $2
+          if (!seen[key]++) {
+            if (!($1 in order)) order[++count_hosts]=$1
+            count_realms[$1]++
+            realm_for_host[$1]=$2
+          }
+        }
+        END {
+          for (i=1; i<=count_hosts; i++) {
+            host=order[i]
+            if (count_realms[host] == 1) print host "\t" realm_for_host[host]
+          }
+        }
+      ' \
+        <(awk '{print $1}' "$open_targets") - > "$realm_file"
+  if [[ ! -s "$realm_file" ]]; then
+    printf '%sKerberos NSE: Incomplete: no unambiguous trusted realm found in saved Nmap service/version results. Details: %s%s\n' \
+      "$CLR_YELLOW" "$kerberos_log" "$CLR_RESET"
+    printf 'No unambiguous trusted Kerberos realm was found in saved Nmap service/version results.\n' > "$kerberos_log"
+    rm -f "$realm_file"
+    return 0
+  fi
+
+  temp_root="$(mktemp -d "${TMPDIR:-/tmp}/bident_kerberos.XXXXXX")"
+  while IFS=$'\t' read -r realm; do
+    [[ -n "$realm" ]] || continue
+    index=$((index + 1))
+    realm_slug="$(printf '%s' "$realm" | tr -c '[:alnum:]_-' '_')"
+    targets_file="${temp_root}/targets_${index}.txt"
+    output_file="${temp_root}/s_kerberos_${index}_${realm_slug}.txt"
+    awk -F '\t' -v wanted="$realm" '$2 == wanted {print $1}' "$realm_file" | awk '!seen[$0]++' > "$targets_file"
+    [[ -s "$targets_file" ]] || continue
+    run_nse_check "Kerberos NSE [${realm}]" \
+      nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" \
+      --script krb5-enum-users \
+      --script-args "krb5-enum-users.realm=${realm},userdb=${KERBEROS_USER_WORDLIST}" \
+      -p 88 -oN "$output_file" -iL "$targets_file" --open || true
+    if [[ -s "$output_file" ]]; then
+      cat "$output_file" >> "${NSE_DIR}/s_kerberos.txt"
+      ran=1
+    fi
+  done < <(cut -f2 "$realm_file" | sort -u)
+
+  if [[ "$ran" -eq 0 ]]; then
+    rm -f "${NSE_DIR}/s_kerberos.txt"
+  fi
+  rm -rf "$temp_root" "$realm_file"
+}
+
 main() {
   if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
     usage
@@ -396,8 +470,7 @@ main() {
   run_if_open "AJP NSE" tcp "8009" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script 'ajp-* and not dos' -p 8009 -oN ${NSE_DIR}/s_ajp.txt -iL "$(open_targets_file_for_ports tcp 8009 ajp)" --open
   
-  run_if_open "Kerberos NSE" tcp "88" \
-    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script krb5-enum-users -p 88 -oN ${NSE_DIR}/s_kerberos.txt -iL "$(open_targets_file_for_ports tcp 88 kerberos)" --open
+  run_kerberos_nse_check
   
   run_if_open "POP3 NSE" tcp "110,995" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script 'pop3-capabilities or pop3-ntlm-info' -p 110,995 -oN ${NSE_DIR}/s_pop3.txt -iL "$(open_targets_file_for_ports tcp 110,995 pop3)" --open

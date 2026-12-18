@@ -41,6 +41,10 @@ Put the hosts to assess in `scope.txt`. Run `./bident.sh --help` for all options
 | `--install-deps` | Install supported dependencies through apt; requires sudo. |
 | `-h`, `--help` | Show help without scanning. Use as the first argument. |
 
+## Wordlists
+
+The bundled `wordlists/usernames.txt` is used for Kerberos username enumeration only when a matching LDAP domain/realm is present in saved Nmap service/version results. Runtime outputs remain in the results folder.
+
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.

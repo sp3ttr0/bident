@@ -92,6 +92,79 @@ sshv1_enabled_rows() {
   ' "$file"
 }
 
+# Extract only explicit LDAP domain/realm values from the same host's saved
+# TCP/389 Nmap service/version output. A realm is never guessed from a
+# hostname or taken from an unrelated port.
+kerberos_realm_rows() {
+  local file
+  for file in "${SCAN_DIR}"/*.nmap; do
+    [[ -s "$file" ]] || continue
+    awk '
+      function clean_realm(value) {
+        sub(/^[[:space:]]+/, "", value)
+        sub(/[^A-Za-z0-9._-].*$/, "", value)
+        sub(/0[.]$/, ".", value)
+        sub(/[.]$/, "", value)
+        if (value !~ /^[A-Za-z0-9][A-Za-z0-9.-]*$/ || value !~ /[A-Za-z]/) return ""
+        return toupper(value)
+      }
+      function emit_from_line(raw, lower, start, value, key) {
+        lower=tolower(raw)
+        start=match(lower, /(domain(_fqdn)?|realm)[[:space:]]*[:=][[:space:]]*/)
+        if (!start || host == "") return
+        value=clean_realm(substr(raw, start + RLENGTH))
+        if (value == "") return
+        key=host SUBSEP value
+        if (!seen[key]++) print host "\t" value
+      }
+      /^Nmap scan report for / {
+        line=$0
+        sub(/^Nmap scan report for /, "", line)
+        if (line ~ /\([0-9A-Fa-f:.]+\)$/) {
+          sub(/^.*\(/, "", line); sub(/\).*$/, "", line)
+        } else {
+          split(line, fields, /[[:space:]]+/); line=fields[1]
+        }
+        gsub(/^\[|\]$/, "", line)
+        host=line; current_port=""
+        next
+      }
+      /^[[:space:]]*[0-9]+\/(tcp|udp)[[:space:]]/ {
+        line=$0
+        sub(/^[[:space:]]*/, "", line)
+        split(line, fields, /[[:space:]]+/)
+        current_port=fields[1]
+      }
+      /^Host script results:/ || /^Service detection performed/ { current_port="" }
+      { if (current_port == "389/tcp") emit_from_line($0) }
+    ' "$file"
+  done
+
+  file="targets_with_open_ports/services.tsv"
+  if [[ -s "$file" ]]; then
+    awk -F '\t' '
+      function clean_realm(value) {
+        sub(/^[[:space:]]+/, "", value)
+        sub(/[^A-Za-z0-9._-].*$/, "", value)
+        sub(/0[.]$/, ".", value)
+        sub(/[.]$/, "", value)
+        if (value !~ /^[A-Za-z0-9][A-Za-z0-9.-]*$/ || value !~ /[A-Za-z]/) return ""
+        return toupper(value)
+      }
+      function emit_from_text(host, raw, lower, start, value, key) {
+        lower=tolower(raw)
+        start=match(lower, /(domain(_fqdn)?|realm)[[:space:]]*[:=][[:space:]]*/)
+        if (!start || host == "") return
+        value=clean_realm(substr(raw, start + RLENGTH))
+        if (value == "") return
+        key=host SUBSEP value
+        if (!seen[key]++) print host "\t" value
+      }
+      NR > 1 && NF >= 5 && $2 == "tcp" && $3 == "389" { emit_from_text($1, $5) }
+    ' "$file"
+  fi
+}
+
 start_scan_timing() {
   SCAN_STARTED_AT="$(date '+%Y-%m-%d %H:%M:%S %Z (%z)')"
   SCAN_START_SECONDS=$SECONDS

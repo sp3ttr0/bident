@@ -27,6 +27,8 @@
 
 !/wordlists/
 !/wordlists/snmp_communities.txt
+!/wordlists/README.md
+!/wordlists/usernames.txt
 
 !/assets/
 !/assets/bident-logo.png
