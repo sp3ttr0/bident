@@ -1,5 +1,8 @@
 # Wordlists
 
-Bundled lists used by safe NSE enumeration checks. Put one value per line; blank lines and lines beginning with `#` are ignored. Add future lists here and keep runtime output out of version control.
+Wordlists are plain UTF-8 text files with one candidate per line. Blank lines
+and lines beginning with `#` are comments. `usernames.txt` is the bundled
+default for the Kerberos `krb5-enum-users` NSE check; additional protocol
+wordlists can be added here as future checks need them.
 
-`usernames.txt` is the default username list for Kerberos user enumeration when an LDAP domain/realm is present in saved Nmap service/version results.
+The list includes common database, Linux/Unix, Windows/domain, service, web, cloud, monitoring, and vendor/default account names. It contains usernames only, not passwords.

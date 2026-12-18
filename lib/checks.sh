@@ -270,6 +270,24 @@ run_external_capture() {
   return 0
 }
 
+# Accept only complete hashcat AS-REP records. A banner, username list, or
+# "no entries" response is not evidence of an AS-REP finding.
+asrep_hash_lines() {
+  local file="$1"
+  local matches
+  [[ -s "$file" ]] || return 1
+  matches="$(awk '
+    /^\$krb5asrep\$[0-9]+\$[^[:space:]:]+@[^[:space:]:]+:/ {
+      value=$0
+      remainder=value
+      sub(/^[^:]+:/, "", remainder)
+      if (remainder ~ /^[[:xdigit:]$]+$/ && length(remainder) >= 16) print value
+    }
+  ' "$file" | awk '!seen[$0]++')"
+  [[ -n "$matches" ]] || return 1
+  printf '%s\n' "$matches"
+}
+
 run_logged_check() {
   local label="$1"
   local outfile="$2"

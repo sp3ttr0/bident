@@ -63,7 +63,7 @@ CORE_TOOLS=(
 )
 
 OPTIONAL_TOOLS=(
-  netexec ssh-audit impacket-rpcdump rpcclient ldapsearch dig showmount testssl sslscan
+  netexec ssh-audit impacket-rpcdump impacket-GetNPUsers rpcclient ldapsearch dig showmount testssl sslscan
   ike-scan responder msfconsole
 )
 

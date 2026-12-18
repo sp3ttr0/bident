@@ -58,6 +58,7 @@ default_result_label() {
   if [[ "$result_name" == tomcat_ghostcat_tcp_8009.txt ]]; then printf 'Apache Tomcat AJP File Read (Ghostcat)'; return; fi
   if [[ "$result_name" == nbname_udp_137.txt ]]; then printf 'NetBIOS Information Disclosure'; return; fi
   if [[ "$result_name" == nfsmount_tcp_2049.txt || "$result_name" == nfsmount_udp_2049.txt ]]; then printf 'NFS Share User Mountable'; return; fi
+  if [[ "$result_name" == asrep_tcp_88_*.txt ]]; then printf 'Kerberos AS-REP Roasting'; return; fi
 
   if [[ "$result_name" =~ ^[A-Za-z0-9_]+_(tcp|udp)_[0-9]+\.txt$ ]]; then
     msf_name="${result_name%.txt}"
@@ -439,10 +440,55 @@ finding_file_has_verified_evidence() {
     "IKE VPN Peer Weak Encryption")
       grep -Eiq '(^|[^A-Za-z0-9])(3des|des|md5|sha-?1|group[[:space:]]*1|group[[:space:]]*2|modp768|modp1024)([^A-Za-z0-9]|$)' "$source_file"
       ;;
+    "Kerberos AS-REP Roasting")
+      [[ -n "$(asrep_finding_lines "$source_file")" ]]
+      ;;
     *)
       return 1
       ;;
   esac
+}
+
+asrep_finding_lines() {
+  local file="$1" mode="${2:-evidence}" scope_file="targets_with_open_ports/nse_targets/tcp_88.txt"
+  [[ -s "$file" && -s "$scope_file" ]] || return 0
+  html_escape_stream < "$file" | awk -v mode="$mode" -v scope_file="$scope_file" '
+    function valid_ip(ip, parts, n, j) {
+      if (ip ~ /:/) return ip ~ /^[0-9A-Fa-f:]+$/ && ip ~ /:.*:/
+      n=split(ip, parts, ".")
+      if (n != 4) return 0
+      for (j=1; j<=4; j++) if (parts[j] !~ /^[0-9]+$/ || (parts[j]+0) > 255) return 0
+      return 1
+    }
+    function set_target(value, ip, port) {
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+      ip=value; port="88"
+      if (value ~ /^\[[0-9A-Fa-f:]+\]:[0-9]+$/) {
+        ip=value; sub(/^\[/, "", ip); sub(/\]:[0-9]+$/, "", ip)
+        port=value; sub(/^.*\]:/, "", port)
+      } else if (value ~ /^[0-9.]+:[0-9]+$/) {
+        ip=value; sub(/:[0-9]+$/, "", ip)
+        port=value; sub(/^.*:/, "", port)
+      }
+      if (port != "88" || !valid_ip(ip) || !(ip in allowed)) { endpoint=""; return }
+      endpoint=(ip ~ /:/ ? "[" ip "]" : ip) ":88"
+    }
+    BEGIN {
+      while ((getline scoped < scope_file) > 0) {gsub(/^[[:space:]]+|[[:space:]]+$/, "", scoped); if (scoped != "") allowed[scoped]=1}
+      close(scope_file)
+    }
+    /^AS-REP target:[[:space:]]*/ { target=$0; sub(/^AS-REP target:[[:space:]]*/, "", target); set_target(target); next }
+    {
+      line=$0
+      if (line !~ /^\$krb5asrep\$[0-9]+\$[^[:space:]:]+@[^[:space:]:]+:/ || endpoint == "") next
+      remainder=line; sub(/^[^:]+:/, "", remainder)
+      if (remainder !~ /^[[:xdigit:]$]+$/ || length(remainder) < 16) next
+      if (mode == "endpoints") {
+        if (!seen[endpoint]++) print endpoint
+      } else if (mode == "rows") print endpoint "\034" NR "\034" line
+      else print line
+    }
+  ' | if [[ "$mode" == endpoints ]]; then verified_ip_port_lines; else cat; fi
 }
 
 append_ssh_weak_cipher_finding() {
@@ -871,6 +917,7 @@ ftp_anonymous_nse_lines() {
 
 finding_source_lines() {
   if [[ "$1" == "${NSE_DIR}/s_ftp.txt" ]]; then ftp_anonymous_nse_lines "$@"
+  elif [[ "${1##*/}" == asrep_tcp_88_*.txt ]]; then asrep_finding_lines "$@"
   else msf_finding_lines "$@"; fi
 }
 
@@ -923,6 +970,9 @@ credential_candidate_lines() {
   # This supplementary raw enumeration output is displayed under 445/TCP only.
   # Its usernames, session labels and policy fields are not credential findings.
   [[ "${file##*/}" != nxc_smb_enumeration_445.txt ]] || return 0
+  # AS-REP hashes are authentication material, not verified credentials; keep
+  # them in their dedicated finding and evidence card only.
+  [[ "${file##*/}" != asrep_tcp_88_*.txt ]] || return 0
   if [[ "$file" =~ _(tcp|udp)_([0-9]+)[.]txt$ ]]; then msf_port="${BASH_REMATCH[2]}"; fi
 
   awk -v msf_port="$msf_port" '
@@ -1195,6 +1245,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "SMB Version Detection" "${MSF_RESULT_DIR}/smb_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability" "${MSF_RESULT_DIR}/smb_ms17_010_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Kerberos Domain Username Enumeration" "${MSF_RESULT_DIR}/kerberos_enumusers_tcp_88_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "Kerberos AS-REP Roasting" "${TOOL_DIR}/asrep_tcp_88_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MSSQL Version Detection" "${MSF_RESULT_DIR}/mssql_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Oracle TNS Listener Remote Poisoning" "${MSF_RESULT_DIR}/tnspoison_checker_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"

@@ -47,6 +47,8 @@ The bundled `wordlists/usernames.txt` is used for Kerberos username enumeration 
 
 When TCP/88 and TCP/389 are open on the same host, Bident can run the Metasploit `auxiliary/gather/kerberos_enumusers` module with that LDAP domain and report verified usernames in Findings Summary.
 
+AS-REP Roasting uses the same verified LDAP realm and username list; only saved `$krb5asrep$` hash records are promoted to Findings Summary.
+
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.
