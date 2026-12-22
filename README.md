@@ -49,6 +49,11 @@ When TCP/88 and TCP/389 are open on the same host, Bident can run the Metasploit
 
 AS-REP Roasting uses the same verified LDAP realm and username list; only saved `$krb5asrep$` hash records are promoted to Findings Summary.
 
+When TCP/9200 is open, Bident checks the Elasticsearch HTTP API without
+credentials. **Elasticsearch Unauthenticated API Access** is reported only for
+a saved HTTP 200 response containing Elasticsearch identity fields; 401/403
+responses and connection failures are not findings.
+
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.

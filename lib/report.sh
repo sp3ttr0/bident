@@ -86,6 +86,7 @@ default_result_label() {
     s_ldap.txt) printf 'LDAP NMAP Results' ;;
     s_ike.txt) printf 'IKE NMAP Results' ;;
     s_ipmi.txt) printf 'IPMI NMAP Results' ;;
+    elasticsearch_unauthenticated_api.txt) printf 'Elasticsearch Unauthenticated API Access Check' ;;
     ike_weak_encryption.txt) printf 'IKE VPN Peer Weak Encryption' ;;
     s_oracle.txt) printf 'Oracle NMAP Results' ;;
     s_nfs.txt|s_nfs_tcp.txt|s_nfs_udp.txt) printf 'NFS NMAP Results' ;;
@@ -578,7 +579,11 @@ verified_ip_port_lines() {
 # Never promote a scope/targets file or an unrelated banner IP to a finding.
 tool_finding_endpoints() {
   local title="$1" file="$2" mode="${3:-endpoints}"
-  html_escape_stream < "$file" | awk -v title="$title" -v mode="$mode" '
+  local scope_file=""
+  if [[ "$title" == "Elasticsearch Unauthenticated API Access" && -s "targets_with_open_ports/nse_targets/tcp_9200.txt" ]]; then
+    scope_file="targets_with_open_ports/nse_targets/tcp_9200.txt"
+  fi
+  html_escape_stream < "$file" | awk -v title="$title" -v mode="$mode" -v scope_file="$scope_file" '
     function valid_ip(ip, parts, n, j) {
       if (ip ~ /:/) return ip ~ /^[0-9a-fA-F:]+$/ && ip ~ /:.*:/
       n = split(ip, parts, ".")
@@ -588,18 +593,23 @@ tool_finding_endpoints() {
     }
     function emit(ip, port, single_text, single_nr, key, j) {
       if (!valid_ip(ip) || port !~ /^[0-9]+$/ || (port + 0) < 1 || (port + 0) > 65535) return
+      if (scope_file != "" && !(ip in allowed)) return
       key = (ip ~ /:/ ? "[" ip "]" : ip) ":" port
       if (mode == "rows") {
         if (single_text != "") print key "\034" single_nr "\034" single_text
         else for (j = 1; j <= evidence_count; j++) print key "\034" evidence_nr[j] "\034" evidence[j]
       } else if (!seen[key]++) print key
     }
+    BEGIN {
+      if (scope_file != "") while ((getline scoped_host < scope_file) > 0) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", scoped_host); if (scoped_host != "") allowed[scoped_host] = 1 }
+      if (scope_file != "") close(scope_file)
+    }
     function flush() {
       if (!error && positive && permitted) emit(host, port)
       for (j in evidence) delete evidence[j]
       for (j in evidence_nr) delete evidence_nr[j]
       evidence_count = 0
-      host = ""; port = ""; positive = 0; error = 0; permitted = 0; dns_answer = 0; dns_ok = 0; dns_ra = 0; handshake = 0; weak = 0
+      host = ""; port = ""; positive = 0; error = 0; permitted = 0; dns_answer = 0; dns_ok = 0; dns_ra = 0; handshake = 0; weak = 0; http_ok = 0; cluster_name = 0; version = 0; auth_required = 0
     }
     /^===== / { flush(); next }
     /^Command:/ {
@@ -618,6 +628,22 @@ tool_finding_endpoints() {
         for (i = 1; i <= NF; i++) if ($i ~ /^@/) { host = substr($i, 2); port = 53; permitted = 1 }
       }
       if (title == "IKE VPN Peer Weak Encryption" && command ~ /(^|[[:space:]])ike-scan[[:space:]]/) { host = $NF; port = 500; permitted = 1 }
+      if (title == "Elasticsearch Unauthenticated API Access" && command ~ /(^|[\/[:space:]])curl[[:space:]]/) {
+        for (i = 1; i <= NF; i++) if ($i ~ /^https?:\/\//) {
+          uri = $i
+          sub(/^https?:\/\//, "", uri)
+          sub(/\/.*$/, "", uri)
+          if (uri ~ /^\[[^]]+\]:[0-9]+$/) {
+            host = uri; sub(/:[0-9]+$/, "", host); sub(/^\[/, "", host); sub(/\]$/, "", host)
+            port = uri; sub(/^.*\]:/, "", port)
+          } else {
+            host = uri; port = 9200
+            if (uri ~ /:[0-9]+$/) { port = uri; sub(/^.*:/, "", port); sub(/:[0-9]+$/, "", host) }
+          }
+          permitted = 1
+          break
+        }
+      }
       for (i = 1; i < NF; i++) if ($i == "-p") port = $(i + 1)
       gsub(/[\\\[\]]/, "", host)
       next
@@ -641,6 +667,14 @@ tool_finding_endpoints() {
         if (handshake && ($0 ~ /^[[:space:]]*SA=/ || $1 == host) && lower ~ /sa=/ && lower ~ /(enc|hash|group).*(3des|md5|sha1|sha-1|modp768|modp1024|group[[:space:]]*[12]([^0-9]|$))/) weak = 1
         positive = handshake && weak
         if (($1 == host && lower ~ /handshake returned/) || (handshake && ($0 ~ /^[[:space:]]*SA=/ || $1 == host) && lower ~ /sa=/)) relevant = 1
+      }
+      if (title == "Elasticsearch Unauthenticated API Access") {
+        if (lower ~ /^[[:space:]]*http\/[0-9.]+[[:space:]]+200([[:space:]]|$)/ || lower ~ /^[[:space:]]*http\/2[[:space:]]+200([[:space:]]|$)/) http_ok = 1
+        if (lower ~ /^[[:space:]]*http\/[0-9.]+[[:space:]]+(401|403)([[:space:]]|$)/ || lower ~ /^[[:space:]]*http\/2[[:space:]]+(401|403)([[:space:]]|$)/ || lower ~ /^[[:space:]]*www-authenticate[[:space:]]*:/) auth_required = 1
+        if (lower ~ /"cluster_name"[[:space:]]*:/) cluster_name = 1
+        if (lower ~ /"version"[[:space:]]*:/) version = 1
+        positive = http_ok && cluster_name && version && !auth_required
+        if ($0 ~ /^[[:space:]]*HTTP\// || lower ~ /^[[:space:]]*(www-authenticate|\{"(cluster_name|version|tagline)")/) relevant = 1
       }
       if (relevant) { evidence[++evidence_count] = $0; evidence_nr[evidence_count] = NR }
       # NetExec identifies host and actual port on each result line. Ignore
@@ -1250,6 +1284,7 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "Oracle TNS Listener Remote Poisoning" "${MSF_RESULT_DIR}/tnspoison_checker_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"
   append_finding_glob_item "$temp_file" "Review" "MySQL Version Detection" "${MSF_RESULT_DIR}/mysql_version_tcp_*.txt"
+  append_finding_item "$temp_file" "Review" "Elasticsearch Unauthenticated API Access" "${TOOL_DIR}/elasticsearch_unauthenticated_api.txt"
   append_finding_glob_item "$temp_file" "Review" "IPMI v2.0 Password Hash Disclosure" "${MSF_RESULT_DIR}/ipmi_dumphashes_udp_623.txt"
   append_finding_glob_item "$temp_file" "Review" "Apache Tomcat AJP File Read (Ghostcat)" "${MSF_RESULT_DIR}/tomcat_ghostcat_tcp_8009.txt"
   append_finding_glob_item "$temp_file" "Review" "Remote Desktop Protocol Detection" "${MSF_RESULT_DIR}/rdp_scanner_tcp_*.txt"
@@ -1445,6 +1480,8 @@ normalize_service_name() {
         udp/5060) printf 'SIP' ;;
         tcp/5800|tcp/5801|tcp/5900|tcp/5901) printf 'VNC' ;;
         tcp/8009) printf 'AJP13' ;;
+        tcp/9200) printf 'Elasticsearch' ;;
+        tcp/9300) printf 'Elasticsearch Transport' ;;
         *) printf 'Unknown' ;;
       esac
       ;;
@@ -1498,6 +1535,9 @@ normalize_service_name() {
       ;;
     ajp13|ajp)
       printf 'AJP13'
+      ;;
+    elasticsearch|elasticsearch-http|wap-wsp)
+      printf 'Elasticsearch'
       ;;
     java-rmi)
       printf 'Java-RMI'

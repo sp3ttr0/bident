@@ -43,7 +43,7 @@ install_apt_dependencies() {
   local packages=(
     nmap screen dnsutils ldap-utils smbclient samba-common-bin sslscan
     ike-scan ssh-audit python3-impacket responder metasploit-framework
-    testssl.sh netexec
+    testssl.sh netexec curl
   )
   local candidate
   local installable_packages=()

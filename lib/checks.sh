@@ -140,6 +140,16 @@ result_output_has_finding() {
     "SMBv1 Enabled")
       grep -Eq 'SMBv1:True' "$result_file"
       ;;
+    "Elasticsearch Unauthenticated API Access")
+      awk '
+        BEGIN { http_ok=0; cluster_name=0; version=0; auth_required=0 }
+        /^[[:space:]]*HTTP\/[0-9.]+[[:space:]]+200([[:space:]]|$)/ || /^[[:space:]]*HTTP\/2[[:space:]]+200([[:space:]]|$)/ { http_ok=1 }
+        /^[[:space:]]*HTTP\/[0-9.]+[[:space:]]+(401|403)([[:space:]]|$)/ || /^[[:space:]]*HTTP\/2[[:space:]]+(401|403)([[:space:]]|$)/ || /^[[:space:]]*WWW-Authenticate[[:space:]]*:/ { auth_required=1 }
+        /"cluster_name"[[:space:]]*:/ { cluster_name=1 }
+        /"version"[[:space:]]*:/ { version=1 }
+        END { exit !(http_ok && cluster_name && version && !auth_required) }
+      ' "$result_file"
+      ;;
     *)
       grep -Ev '^[[:space:]]*$|^===== |^Command:' "$result_file" >/dev/null
       ;;
@@ -610,6 +620,45 @@ run_dns_dig_checks() {
     rm -f "$temp_output"
     run_logged_check "DNS Recursion Enabled" "${TOOL_DIR}/dns_recursion_enabled.txt" "${dig_args[@]}" "@${target}" google.com A
   done < <(open_target_ports any 53)
+}
+
+# Check only the Elasticsearch HTTP API on verified TCP/9200 endpoints. A
+# finding requires an unauthenticated HTTP 200 response containing Elasticsearch
+# identity fields; connection failures, 401/403 responses, and unrelated JSON
+# are never promoted to Findings Summary.
+run_elasticsearch_checks() {
+  local target port temp_output targets_file outfile="${TOOL_DIR}/elasticsearch_unauthenticated_api.txt"
+  local curl_args found=false
+
+  has_open_port tcp 9200 || return 0
+  rm -f "$outfile"
+  if ! command_available curl; then
+    temp_output="$(mktemp "${TMPDIR:-/tmp}/bident_elasticsearch_startup.XXXXXX")"
+    run_external_capture 'Elasticsearch Unauthenticated API Access' "$temp_output" curl --version || true
+    rm -f "$temp_output"
+    return 0
+  fi
+
+  targets_file="$(open_targets_file_for_ports tcp 9200 elasticsearch)"
+  [[ -s "$targets_file" ]] || return 0
+
+  while read -r target; do
+    [[ -n "$target" ]] || continue
+    port=9200
+    temp_output="$(mktemp "${TMPDIR:-/tmp}/bident_elasticsearch.XXXXXX")"
+    curl_args=(curl --silent --show-error --include --http1.1 --connect-timeout "${MSF_CONNECT_TIMEOUT:-3}" --max-time "${ELASTICSEARCH_TIMEOUT:-10}" "http://${target}:${port}/")
+    if run_external_capture 'Elasticsearch Unauthenticated API Access' "$temp_output" "${curl_args[@]}"; then
+      if result_output_has_finding 'Elasticsearch Unauthenticated API Access' "$temp_output"; then
+        append_command_header "$outfile" "${curl_args[@]}"
+        cat "$temp_output" >> "$outfile"
+        external_notify_command 'Elasticsearch Unauthenticated API Access' "$temp_output" "${curl_args[@]}"
+        found=true
+      fi
+    fi
+    rm -f "$temp_output"
+  done < <(open_target_ports tcp 9200)
+
+  [[ "$found" == true ]] || rm -f "$outfile"
 }
 
 run_tls_target() {
