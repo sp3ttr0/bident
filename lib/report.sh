@@ -39,7 +39,9 @@ title_case_acronyms() {
   awk '{
     for (i = 1; i <= NF; i++) {
       lower = tolower($i)
-      if (lower == "ssh" || lower == "ftp" || lower == "smtp" || lower == "dns" ||
+      if (lower == "mongodb") {
+        $i = "MongoDB"
+      } else if (lower == "ssh" || lower == "ftp" || lower == "smtp" || lower == "dns" ||
           lower == "smb" || lower == "mssql" || lower == "mysql" || lower == "rdp" ||
           lower == "vnc" || lower == "snmp" || lower == "ntp" ||
           lower == "msrpc" || lower == "ldap" || lower == "afp" || lower == "sip") {
@@ -59,6 +61,8 @@ default_result_label() {
   if [[ "$result_name" == nbname_udp_137.txt ]]; then printf 'NetBIOS Information Disclosure'; return; fi
   if [[ "$result_name" == nfsmount_tcp_2049.txt || "$result_name" == nfsmount_udp_2049.txt ]]; then printf 'NFS Share User Mountable'; return; fi
   if [[ "$result_name" == asrep_tcp_88_*.txt ]]; then printf 'Kerberos AS-REP Roasting'; return; fi
+  if [[ "$result_name" == mongodb_version_tcp_27017.txt ]]; then printf 'MongoDB Version Detection'; return; fi
+  if [[ "$result_name" == mongodb_login_tcp_27017.txt ]]; then printf 'MongoDB Unauthenticated Access'; return; fi
 
   if [[ "$result_name" =~ ^[A-Za-z0-9_]+_(tcp|udp)_[0-9]+\.txt$ ]]; then
     msf_name="${result_name%.txt}"
@@ -86,6 +90,7 @@ default_result_label() {
     s_ldap.txt) printf 'LDAP NMAP Results' ;;
     s_ike.txt) printf 'IKE NMAP Results' ;;
     s_ipmi.txt) printf 'IPMI NMAP Results' ;;
+    s_mongo.txt) printf 'MongoDB NMAP Results' ;;
     elasticsearch_unauthenticated_api.txt) printf 'Elasticsearch Unauthenticated API Access Check' ;;
     ike_weak_encryption.txt) printf 'IKE VPN Peer Weak Encryption' ;;
     s_oracle.txt) printf 'Oracle NMAP Results' ;;
@@ -829,6 +834,8 @@ msf_finding_lines() {
       else if (kind ~ /^mssql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+version: [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?[[:space:]]*$/
       else if (kind ~ /^tnspoison_checker_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:[0-9]+([[:space:]]+-)?[[:space:]]+is vulnerable[[:space:]]*$/
       else if (kind ~ /^mysql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+is running mysql [0-9]+\.[0-9]+/
+      else if (kind ~ /^mongodb_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+([[:space:]]+-)?[[:space:]]+.*mongo(db)?[^0-9]*[0-9]+\.[0-9]+/
+      else if (kind ~ /^mongodb_login_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+([[:space:]]+-)?[[:space:]]+mongo([[:space:]]+server|db)? .*does(n.t| not) use authentication/
       else if (kind ~ /^nfsmount_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+mountable[[:space:]]+nfs export:[[:space:]]+[^[:space:]]+/
       else if (kind ~ /^ipmi_version_/ && mode == "ipmi_v20") found = result && lower ~ /ipmi-2[.]0/
       else if (kind ~ /^ipmi_dumphashes_/) {
@@ -1284,6 +1291,8 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "Oracle TNS Listener Remote Poisoning" "${MSF_RESULT_DIR}/tnspoison_checker_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"
   append_finding_glob_item "$temp_file" "Review" "MySQL Version Detection" "${MSF_RESULT_DIR}/mysql_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "MongoDB Version Detection" "${MSF_RESULT_DIR}/mongodb_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "MongoDB Unauthenticated Access" "${MSF_RESULT_DIR}/mongodb_login_tcp_*.txt"
   append_finding_item "$temp_file" "Review" "Elasticsearch Unauthenticated API Access" "${TOOL_DIR}/elasticsearch_unauthenticated_api.txt"
   append_finding_glob_item "$temp_file" "Review" "IPMI v2.0 Password Hash Disclosure" "${MSF_RESULT_DIR}/ipmi_dumphashes_udp_623.txt"
   append_finding_glob_item "$temp_file" "Review" "Apache Tomcat AJP File Read (Ghostcat)" "${MSF_RESULT_DIR}/tomcat_ghostcat_tcp_8009.txt"
@@ -1475,6 +1484,7 @@ normalize_service_name() {
         tcp/1433) printf 'MSSQL' ;;
         tcp/1521) printf 'Oracle' ;;
         tcp/2049) printf 'NFS' ;;
+        tcp/27017) printf 'MongoDB' ;;
         tcp/3306) printf 'MySQL' ;;
         tcp/3389) printf 'RDP' ;;
         udp/5060) printf 'SIP' ;;
@@ -1526,6 +1536,9 @@ normalize_service_name() {
       ;;
     nfs)
       printf 'NFS'
+      ;;
+    mongodb|mongo)
+      printf 'MongoDB'
       ;;
     vnc)
       printf 'VNC'
@@ -1647,6 +1660,7 @@ append_port_result_files() {
     tcp/1521) append_port_nmap_result "$outfile" s_oracle.txt && appended=0 ;;
     tcp/2049) append_port_nmap_result "$outfile" s_nfs_tcp.txt && appended=0 ;;
     udp/2049) append_port_nmap_result "$outfile" s_nfs_udp.txt && appended=0 ;;
+    tcp/27017) append_port_nmap_result "$outfile" s_mongo.txt && appended=0 ;;
     tcp/3306) append_port_nmap_result "$outfile" db_mysql.txt && appended=0 ;;
     tcp/3389)
       append_port_nmap_result "$outfile" s_rdp.txt && appended=0

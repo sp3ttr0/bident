@@ -58,6 +58,18 @@ msf_append_module() {
       # password cracking. The hash remains available in the saved evidence.
       printf 'set CRACK_COMMON false\n'
     fi
+    if [[ "$module" == auxiliary/scanner/mongodb/mongodb_login ]]; then
+      # This module is used only as a no-authentication probe. Empty input
+      # files prevent AuthBrute from trying usernames or passwords when the
+      # server requires authentication; the module can still report its
+      # explicit "doesn't use authentication" result.
+      printf 'set USER_FILE %s\n' "$(msf_quote_value /dev/null)"
+      printf 'set PASS_FILE %s\n' "$(msf_quote_value /dev/null)"
+      printf 'set USERPASS_FILE %s\n' "$(msf_quote_value /dev/null)"
+      printf 'set BLANK_PASSWORDS false\n'
+      printf 'set USER_AS_PASS false\n'
+      printf 'set STOP_ON_SUCCESS true\n'
+    fi
     if [[ "$module" == auxiliary/gather/kerberos_enumusers ]]; then
       [[ -n "$domain" ]] && printf 'set DOMAIN %s\n' "$(msf_quote_value "$domain")"
       printf 'set USER_FILE %s\n' "$(msf_quote_value "$(msf_absolute_path "$KERBEROS_USER_WORDLIST")")"
@@ -120,6 +132,10 @@ msf_add_port_modules() {
       ;;
     tcp/3306)
       msf_append_module "$rc_file" auxiliary/scanner/mysql/mysql_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/27017)
+      msf_append_module "$rc_file" auxiliary/scanner/mongodb/mongodb_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      msf_append_module "$rc_file" auxiliary/scanner/mongodb/mongodb_login "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
     tcp/8009)
       msf_append_module "$rc_file" auxiliary/admin/http/tomcat_ghostcat "$proto" "$port" "$ssl_mode" "$targets_file"
@@ -520,7 +536,7 @@ run_msf_auxiliary_checks() {
           msf_queue_module_job auxiliary/gather/kerberos_enumusers tcp 88 "$kerberos_targets" "_${kerberos_slug}" "$kerberos_realm"
         done < "$kerberos_manifest"
         ;;
-      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
+      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/27017|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -652,6 +668,8 @@ msf_finding_title() {
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;
     kerberos_enumusers_*) printf 'Kerberos Domain Username Enumeration' ;;
     mssql_version_*) printf 'MSSQL Version Detection' ;;
+    mongodb_version_*) printf 'MongoDB Version Detection' ;;
+    mongodb_login_*) printf 'MongoDB Unauthenticated Access' ;;
     tnspoison_checker_*) printf 'Oracle TNS Listener Remote Poisoning' ;;
     nfsmount_*) printf 'NFS Share User Mountable' ;;
     mysql_version_*) printf 'MySQL Version Detection' ;;

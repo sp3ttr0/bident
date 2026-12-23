@@ -631,6 +631,9 @@ main() {
   
   run_if_open "MySQL NSE" tcp "3306" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script mysql-audit,mysql-databases,mysql-dump-hashes,mysql-empty-password,mysql-enum,mysql-info,mysql-query,mysql-users,mysql-variables,mysql-vuln-cve2012-2122 -p 3306 -oN ${NSE_DIR}/db_mysql.txt -iL "$(open_targets_file_for_ports tcp 3306 mysql)" --open
+
+  run_if_open "MongoDB NSE" tcp "27017" \
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script 'mongo* and default' -p 27017 -oN ${NSE_DIR}/s_mongo.txt -iL "$(open_targets_file_for_ports tcp 27017 mongodb)" --open
   
   run_if_open "RDP NSE" tcp "3389" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script 'rdp-enum-encryption or rdp-vuln-ms12-020 or rdp-ntlm-info' -p 3389 -oN ${NSE_DIR}/s_rdp.txt -iL "$(open_targets_file_for_ports tcp 3389 rdp)" --open

@@ -54,6 +54,15 @@ credentials. **Elasticsearch Unauthenticated API Access** is reported only for
 a saved HTTP 200 response containing Elasticsearch identity fields; 401/403
 responses and connection failures are not findings.
 
+When TCP/27017 is open, Bident runs the read-only MongoDB NSE default scripts
+(`mongo* and default`) and saves the output as `nmap_scripts/s_mongo.txt`.
+It also runs Metasploit's `auxiliary/scanner/mongodb/mongodb_version` and a
+controlled `auxiliary/scanner/mongodb/mongodb_login` probe. The login probe uses
+empty input files, so it does not brute-force credentials; it reports only an
+explicit MongoDB no-authentication response. Verified results appear in
+Findings Summary as **MongoDB Version Detection** and **MongoDB Unauthenticated
+Access**, with the saved module output as evidence.
+
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.
