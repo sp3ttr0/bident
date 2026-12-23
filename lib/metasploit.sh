@@ -70,6 +70,12 @@ msf_append_module() {
       printf 'set USER_AS_PASS false\n'
       printf 'set STOP_ON_SUCCESS true\n'
     fi
+    if [[ "$module" == auxiliary/scanner/ssh/ssh_enumusers ]]; then
+      # Use the bundled username list and require the module's random-user
+      # false-positive check before promoting any enumerated account.
+      printf 'set USER_FILE %s\n' "$(msf_quote_value "$(msf_absolute_path "$KERBEROS_USER_WORDLIST")")"
+      printf 'set CHECK_FALSE true\n'
+    fi
     if [[ "$module" == auxiliary/gather/kerberos_enumusers ]]; then
       [[ -n "$domain" ]] && printf 'set DOMAIN %s\n' "$(msf_quote_value "$domain")"
       printf 'set USER_FILE %s\n' "$(msf_quote_value "$(msf_absolute_path "$KERBEROS_USER_WORDLIST")")"
@@ -113,6 +119,9 @@ msf_add_port_modules() {
   case "${proto}/${port}" in
     tcp/21)
       msf_append_module "$rc_file" auxiliary/scanner/ftp/anonymous "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/22)
+      msf_append_module "$rc_file" auxiliary/scanner/ssh/ssh_enumusers "$proto" "$port" "$ssl_mode" "$targets_file"
       ;;
     tcp/25|tcp/465|tcp/587)
       msf_append_module "$rc_file" auxiliary/scanner/smtp/smtp_relay "$proto" "$port" "$ssl_mode" "$targets_file"
@@ -536,7 +545,7 @@ run_msf_auxiliary_checks() {
           msf_queue_module_job auxiliary/gather/kerberos_enumusers tcp 88 "$kerberos_targets" "_${kerberos_slug}" "$kerberos_realm"
         done < "$kerberos_manifest"
         ;;
-      tcp/21|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/27017|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
+      tcp/21|tcp/22|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/27017|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -663,6 +672,7 @@ msf_collect_ghostcat_loot() {
 msf_finding_title() {
   case "${1##*/}" in
     ftp_anonymous_*) printf 'FTP Anonymous Enabled' ;;
+    ssh_enumusers_*) printf 'SSH Username Enumeration' ;;
     smtp_relay_*) printf 'SMTP Open Relay' ;;
     smb_version_*) printf 'SMB Version Detection' ;;
     smb_ms17_010_*) printf 'Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability' ;;

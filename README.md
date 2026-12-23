@@ -63,6 +63,13 @@ explicit MongoDB no-authentication response. Verified results appear in
 Findings Summary as **MongoDB Version Detection** and **MongoDB Unauthenticated
 Access**, with the saved module output as evidence.
 
+When TCP/22 is open, Bident runs Metasploit's
+`auxiliary/scanner/ssh/ssh_enumusers` with the bundled `wordlists/usernames.txt`
+and `CHECK_FALSE true`. **SSH Username Enumeration** is reported only when the
+module confirms a username after its false-positive check; the saved Metasploit
+output is the evidence and positive usernames also appear in Discovered
+Usernames & Credentials.
+
 ## Disclaimer
 
 Use only on systems you own or have explicit permission to assess. Automated results may be incomplete or inaccurate; validate findings before taking action. Keep scan results, scope files, credentials, and logs private. The owner and contributors are not liable for unauthorized or harmful use.

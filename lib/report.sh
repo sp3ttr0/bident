@@ -63,6 +63,7 @@ default_result_label() {
   if [[ "$result_name" == asrep_tcp_88_*.txt ]]; then printf 'Kerberos AS-REP Roasting'; return; fi
   if [[ "$result_name" == mongodb_version_tcp_27017.txt ]]; then printf 'MongoDB Version Detection'; return; fi
   if [[ "$result_name" == mongodb_login_tcp_27017.txt ]]; then printf 'MongoDB Unauthenticated Access'; return; fi
+  if [[ "$result_name" == ssh_enumusers_tcp_22.txt ]]; then printf 'SSH Username Enumeration'; return; fi
 
   if [[ "$result_name" =~ ^[A-Za-z0-9_]+_(tcp|udp)_[0-9]+\.txt$ ]]; then
     msf_name="${result_name%.txt}"
@@ -827,6 +828,7 @@ msf_finding_lines() {
       result = (line ~ /^\[[+*]\]/)
       found = 0
       if (kind ~ /^ftp_anonymous_/) found = good && lower ~ /anonymous.*(allowed|enabled|login|read|write)|logged in successfully/
+      else if (kind ~ /^ssh_enumusers_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+([[:space:]]+-)?[[:space:]]+ssh[[:space:]]+-[[:space:]]+user[[:space:]]+.+[[:space:]]+found([[:space:][:punct:]]|$)/
       else if (kind ~ /^smtp_relay_/) found = good && lower ~ /(open.*relay.*detected|relay.*(accepted|allowed|successful))/
       else if (kind ~ /^smb_version_/) found = result && lower ~ /^\[[+*]\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+smb detected \(versions: [123](, [123])*\)/
       else if (kind ~ /^kerberos_enumusers_/) found = good && lower ~ /user:[[:space:]]*"[^"]+"[[:space:]]+(is present|does not require preauthentication)/
@@ -1044,6 +1046,11 @@ credential_candidate_lines() {
       # NSE brute scripts report successful pairs without a username label.
       # Accept the explicit success suffix, never an unlabelled wordlist pair.
       if (lowered ~ /^[^[:space:]:<>=]+:[^[:space:]].*[[:space:]]+-[[:space:]]+valid credentials[.!]?[[:space:]]*$/ && lowered !~ /:.*(<unknown>|\[redacted\]|[*][*][*])/) return 1
+
+      # Metasploit ssh_enumusers reports verified usernames as an explicit
+      # positive result. Only this success format is a discovered username;
+      # its corresponding "not found" result remains excluded.
+      if (lowered ~ /^ssh[[:space:]]+-[[:space:]]+user[[:space:]]+\047[^\047]+\047[[:space:]]+found([[:space:][:punct:]]|$)/) return 1
 
       # Require an actual field, rather than a URL parameter, script name,
       # NTLM domain metadata, or a mention of credential terminology.
@@ -1282,6 +1289,7 @@ append_findings_summary_section() {
   append_finding_item "$temp_file" "Review" "DNS Recursion Enabled" "${TOOL_DIR}/dns_recursion_enabled.txt"
   append_finding_item "$temp_file" "Review" "IKE VPN Peer Weak Encryption" "${TOOL_DIR}/ike_weak_encryption.txt"
   append_finding_glob_item "$temp_file" "Review" "FTP Anonymous Enabled" "${MSF_RESULT_DIR}/ftp_anonymous_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "SSH Username Enumeration" "${MSF_RESULT_DIR}/ssh_enumusers_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "SMTP Open Relay" "${MSF_RESULT_DIR}/smtp_relay_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "SMB Version Detection" "${MSF_RESULT_DIR}/smb_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "Server Message Block (SMB) MS17-010 (EternalBlue) Vulnerability" "${MSF_RESULT_DIR}/smb_ms17_010_tcp_*.txt"
@@ -1338,6 +1346,13 @@ credential_display_value() {
       sub(/^\|[_ ]*[[:space:]]*/, "", line)
       sub(/^\[[+*!-]\][[:space:]]*/, "", line)
       lower = tolower(line)
+      if (lower ~ /^[0-9.]+:[0-9]+[[:space:]]+-[[:space:]]+ssh[[:space:]]+-[[:space:]]+user[[:space:]]+\047[^\047]+\047[[:space:]]+found([[:space:][:punct:]]|$)/) {
+        username = line
+        sub(/^[^[:space:]]+[[:space:]]+-[[:space:]]+[Ss][Ss][Hh][[:space:]]+-[[:space:]]+[Uu]ser[[:space:]]+\047/, "", username)
+        sub(/\047[[:space:]]+[Ff]ound.*$/, "", username)
+        print "username: " username
+        next
+      }
       if (lower ~ /^[^[:space:]:<>=]+:[^[:space:]].*[[:space:]]+-[[:space:]]+valid credentials[.!]?[[:space:]]*$/) {print line; next}
       if (lower ~ /^(user(name)?|login|account|acct|password|passwd|pwd|credential|credentials|hash|secret|token)[[:space:]]*[:=]/) {
         label = lower; sub(/[:=].*$/, "", label); sub(/[[:space:]]+$/, "", label)
