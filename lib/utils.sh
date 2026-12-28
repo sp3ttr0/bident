@@ -421,11 +421,7 @@ print_final_summary() {
   fi
   nse_files="$(count_files_in_dir "$NSE_DIR")"
   tool_files="$(count_files_in_dir "$TOOL_DIR")"
-  if [[ "${NO_MSF:-false}" == true ]]; then
-    msf_files=0
-  else
-    msf_files="$(count_files_in_dir "$MSF_RESULT_DIR")"
-  fi
+  msf_files="$(count_files_in_dir "$MSF_RESULT_DIR")"
 
   print_section 'Scan Summary'
   print_summary_row 'Results Folder:' "$PWD"

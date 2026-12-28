@@ -373,7 +373,6 @@ append_scan_configuration_section() {
   local discovery_timeout="${DISCOVERY_HOST_TIMEOUT:-5m}"
 
   [[ "$NO_UDP" == true ]] && udp_mode="Disabled"
-  [[ "$NO_MSF" == true ]] && msf_mode="Disabled"
   [[ "$PORT_FLAG" == "-p-" ]] && ports_mode="All ports (-p-)"
 
   {
@@ -2699,12 +2698,10 @@ HTML
   append_external_failed_artifacts "$report_file"
   append_core_artifact_group "$report_file" "External Tool Results" \
     "${TOOL_DIR}"/*.txt
-  if [[ "${NO_MSF:-false}" != true ]]; then
-    append_msf_output_artifacts "$report_file"
-    append_core_artifact_group "$report_file" "Metasploit Command Files" \
-      "${MSF_DIR}/metasploit_auxiliary.rc" \
-      "${MSF_DIR}"/metasploit_auxiliary_*.rc
-  fi
+  append_msf_output_artifacts "$report_file"
+  append_core_artifact_group "$report_file" "Metasploit Command Files" \
+    "${MSF_DIR}/metasploit_auxiliary.rc" \
+    "${MSF_DIR}"/metasploit_auxiliary_*.rc
   {
     printf '  </details>\n'
     printf '  </section>\n'

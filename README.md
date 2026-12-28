@@ -30,7 +30,6 @@ Put the hosts to assess in `scope.txt`. Run `./bident.sh --help` for all options
 | `-o <dir>`, `--output-dir <dir>`, `--results-dir <dir>` | Save results in this folder. Default: a new dated `bident_results_…` folder. |
 | `-p-` | Scan all ports (1–65535) for TCP and, unless skipped, UDP. |
 | `--no-udp` | Skip UDP scans and follow-up checks. |
-| `--no-msf` | Skip Metasploit checks. |
 | `-T1` … `-T5` | Set Nmap timing; lower is slower, higher is more aggressive. Default: `-T4`. |
 | `--responder` | Start Responder in a separate screen session, using `eth0` by default. Logs and native hash files are saved under `responder/logs/` and `responder/captures/` in the results folder. It may remain running after the scan. |
 | `--script-timeout <duration>` | Limit each NSE script instance. Default: `30m`; `0` means unlimited. This is not a host or whole-scan timeout. |
@@ -40,6 +39,8 @@ Put the hosts to assess in `scope.txt`. Run `./bident.sh --help` for all options
 | `--check-deps` | List installed and missing dependencies without scanning. |
 | `--install-deps` | Install supported dependencies through apt; requires sudo. |
 | `-h`, `--help` | Show help without scanning. Use as the first argument. |
+
+Metasploit checks run automatically for supported open services.
 
 ## Wordlists
 

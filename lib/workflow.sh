@@ -196,10 +196,6 @@ main() {
         NO_UDP=true
         shift
         ;;
-      --no-msf)
-        NO_MSF=true
-        shift
-        ;;
       --script-timeout)
         [[ -n "${2:-}" ]] || die "--script-timeout requires a duration"
         SCRIPT_TIMEOUT="$2"
@@ -333,7 +329,7 @@ main() {
       printf '%sTool Timeout:%s Disabled because timeout command was not found\n' "$CLR_YELLOW" "$CLR_RESET"
     fi
   fi
-  if [[ "$NO_MSF" != true && "$MSF_TIMEOUT" -gt 0 ]] && ! command_available timeout; then
+  if [[ "$MSF_TIMEOUT" -gt 0 ]] && ! command_available timeout; then
     printf '%sMetasploit Timeout:%s Disabled because timeout command was not found\n' "$CLR_YELLOW" "$CLR_RESET"
   fi
 
@@ -473,11 +469,7 @@ main() {
   else
     printf '%sUDP Mode:%s Enabled\n' "$CLR_CYAN" "$CLR_RESET"
   fi
-  if [[ "$NO_MSF" == true ]]; then
-    printf '%sMetasploit Mode:%s Disabled (--no-msf Enabled)\n' "$CLR_CYAN" "$CLR_RESET"
-  else
-    printf '%sMetasploit Mode:%s Enabled\n' "$CLR_CYAN" "$CLR_RESET"
-  fi
+  printf '%sMetasploit Mode:%s Enabled\n' "$CLR_CYAN" "$CLR_RESET"
   
   print_section 'Base Port Scans'
   BASE_SCAN_SESSIONS=(syn con)
@@ -650,11 +642,7 @@ main() {
   run_ssl_checks
 
   print_section 'Metasploit Checks'
-  if [[ "$NO_MSF" == true ]]; then
-    printf '%sSkipping Metasploit Auxiliary Checks:%s --no-msf Enabled\n' "$CLR_YELLOW" "$CLR_RESET"
-  else
-    run_msf_auxiliary_checks
-  fi
+  run_msf_auxiliary_checks
   
   finish_scan_timing
   print_section 'Report Generation'

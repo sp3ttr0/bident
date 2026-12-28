@@ -31,8 +31,7 @@ Scan options:
       Applies to TCP and, unless --no-udp is set, UDP. Takes longer.
   --no-udp
       Skip UDP port scans and UDP follow-up checks. TCP checks still run.
-  --no-msf
-      Skip Metasploit module checks. Nmap and external-tool checks still run.
+      Metasploit checks run automatically for supported open services.
   -T1, -T2, -T3, -T4, -T5
       Choose Nmap's timing preset. Lower numbers are slower; higher numbers
       are more aggressive. Default: -T4. This is not a total scan time limit.
