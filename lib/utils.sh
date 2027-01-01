@@ -47,7 +47,7 @@ ssh_weak_cipher_rows() {
 }
 
 # Emit unique endpoint/evidence pairs when ssh-audit explicitly reports that
-# the legacy SSH protocol 1 is enabled. Endpoint context comes from the
+# the legacy SSH protocol 1 is enabled.  Endpoint context comes from the
 # command header so a marker from one target cannot be attributed to another.
 sshv1_enabled_rows() {
   local file="$1" default_endpoint="${2:-}"
@@ -96,7 +96,7 @@ sshv1_enabled_rows() {
 # TCP/389 Nmap service/version output. A realm is never guessed from a
 # hostname or taken from an unrelated port.
 kerberos_realm_rows() {
-  local file
+  local file line
   for file in "${SCAN_DIR}"/*.nmap; do
     [[ -s "$file" ]] || continue
     awk '
@@ -126,7 +126,8 @@ kerberos_realm_rows() {
           split(line, fields, /[[:space:]]+/); line=fields[1]
         }
         gsub(/^\[|\]$/, "", line)
-        host=line; current_port=""
+        host=line
+        current_port=""
         next
       }
       /^[[:space:]]*[0-9]+\/(tcp|udp)[[:space:]]/ {
@@ -140,6 +141,8 @@ kerberos_realm_rows() {
     ' "$file"
   done
 
+  # On resumed runs, services.tsv may contain version details collected from
+  # multiple base scans.  Include it as an additional saved source.
   file="targets_with_open_ports/services.tsv"
   if [[ -s "$file" ]]; then
     awk -F '\t' '

@@ -64,6 +64,13 @@ default_result_label() {
   if [[ "$result_name" == mongodb_version_tcp_27017.txt ]]; then printf 'MongoDB Version Detection'; return; fi
   if [[ "$result_name" == mongodb_login_tcp_27017.txt ]]; then printf 'MongoDB Unauthenticated Access'; return; fi
   if [[ "$result_name" == ssh_enumusers_tcp_22.txt ]]; then printf 'SSH Username Enumeration'; return; fi
+  if [[ "$result_name" == postgres_version_tcp_5432.txt ]]; then printf 'PostgreSQL Version Detection'; return; fi
+  if [[ "$result_name" == postgres_dbname_flag_injection_tcp_5432.txt ]]; then printf 'PostgreSQL Database Name Flag Injection (CVE-2013-1899)'; return; fi
+  if [[ "$result_name" == redis_server_tcp_6379.txt ]]; then printf 'Redis Unauthenticated Access'; return; fi
+  if [[ "$result_name" == memcached_extractor_tcp_11211.txt ]]; then printf 'Memcached Cache Extraction'; return; fi
+  if [[ "$result_name" == docker_version_tcp_2375.txt || "$result_name" == docker_version_tcp_2376.txt ]]; then printf 'Docker Remote API Check'; return; fi
+  if [[ "$result_name" == docker_daemon_tcp_2375_check.txt || "$result_name" == docker_daemon_tcp_2376_check.txt ]]; then printf 'Docker Remote API Safe Check'; return; fi
+  if [[ "$result_name" == winrm_auth_methods_tcp_5985.txt || "$result_name" == winrm_auth_methods_tcp_5986.txt ]]; then printf 'WinRM Authentication Methods'; return; fi
 
   if [[ "$result_name" =~ ^[A-Za-z0-9_]+_(tcp|udp)_[0-9]+\.txt$ ]]; then
     msf_name="${result_name%.txt}"
@@ -92,6 +99,12 @@ default_result_label() {
     s_ike.txt) printf 'IKE NMAP Results' ;;
     s_ipmi.txt) printf 'IPMI NMAP Results' ;;
     s_mongo.txt) printf 'MongoDB NMAP Results' ;;
+    s_memcached.txt) printf 'Memcached NMAP Results' ;;
+    s_docker_2375.txt) printf 'Docker HTTP NMAP Results' ;;
+    s_docker_2376.txt) printf 'Docker HTTPS NMAP Results' ;;
+    s_winrm.txt) printf 'WinRM NMAP Results' ;;
+    s_winrm_5985.txt) printf 'WinRM HTTP NMAP Results' ;;
+    s_winrm_5986.txt) printf 'WinRM HTTPS NMAP Results' ;;
     elasticsearch_unauthenticated_api.txt) printf 'Elasticsearch Unauthenticated API Access Check' ;;
     ike_weak_encryption.txt) printf 'IKE VPN Peer Weak Encryption' ;;
     s_oracle.txt) printf 'Oracle NMAP Results' ;;
@@ -779,6 +792,9 @@ msf_finding_lines() {
     scope_file="${MSF_DIR}/nfs_mount_verified_${BASH_REMATCH[1]}_2049.txt"
     [[ -s "$scope_file" ]] || return 0
   fi
+  if [[ "$kind" == smb_ms17_010_* && -z "$scope_file" ]]; then
+    return 0
+  fi
   if [[ "$kind" == tomcat_ghostcat_tcp_8009.txt ]]; then
     command -v python3 >/dev/null 2>&1 || return 0
     python3 "${BIDENT_ROOT}/lib/ghostcat.py" read "$file" "${MSF_DIR}/targets_tcp_8009.txt" "$mode"
@@ -796,6 +812,8 @@ msf_finding_lines() {
       ip = message; port = default_port
       if (ip ~ /^\[[0-9a-fA-F:]+\]:[0-9]+$/) {
         port = ip; sub(/^.*\]:/, "", port); sub(/\]:[0-9]+$/, "", ip); sub(/^\[/, "", ip)
+      } else if (ip ~ /^\[[0-9a-fA-F:]+\]$/) {
+        sub(/^\[/, "", ip); sub(/\]$/, "", ip)
       } else if (ip ~ /^[0-9.]+:[0-9]+$/) {
         port = ip; sub(/^.*:/, "", port); sub(/:[0-9]+$/, "", ip)
       }
@@ -816,7 +834,13 @@ msf_finding_lines() {
       lower = tolower(line)
       if (line ~ /^===== / || line ~ /^Command:/) {context=""; shares=0; next}
       if (lower ~ /^[[:space:]]*resource[[:space:](]/ || lower ~ / => /) { context = ""; next }
-      if (line ~ /^\[[+*-]\]/) context = ""
+      if (kind ~ /^docker_version_/ && lower ~ /^\[\*\][[:space:]]+identifying docker server version on [^[:space:]]+:[0-9]+/) {
+        context_line = lower
+        sub(/^\[[+*]\][[:space:]]+identifying docker server version on[[:space:]]+/, "", context_line)
+        context = endpoint_from_message(context_line)
+        next
+      }
+      if (line ~ /^\[[+*-]\]/ && !(kind ~ /^docker_version_/ && lower ~ /^\[\+\][[:space:]]+\[docker server\]/)) context = ""
       if (kind ~ /^snmp_enumshares_/ && line ~ /^\[\+\]/) context = endpoint_from_message(line)
       if (kind ~ /^snmp_enum_/ && lower ~ /^[[:space:]]*host ip[[:space:]]*:/) {
         context_line = line; sub(/^[^:]*:[[:space:]]*/, "", context_line)
@@ -831,10 +855,16 @@ msf_finding_lines() {
       else if (kind ~ /^smtp_relay_/) found = good && lower ~ /(open.*relay.*detected|relay.*(accepted|allowed|successful))/
       else if (kind ~ /^smb_version_/) found = result && lower ~ /^\[[+*]\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+smb detected \(versions: [123](, [123])*\)/
       else if (kind ~ /^kerberos_enumusers_/) found = good && lower ~ /user:[[:space:]]*"[^"]+"[[:space:]]+(is present|does not require preauthentication)/
-      else if (kind ~ /^smb_ms17_010_/) found = good && lower ~ /(host is likely vulnerable|ms17-010.*(detected|vulnerable)|vulnerable.*ms17-010)/
+      else if (kind ~ /^smb_ms17_010_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:[0-9]+[[:space:]]+-[[:space:]]+host is likely vulnerable to ms17-010([[:space:][:punct:]]|$)/
       else if (kind ~ /^mssql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+-[[:space:]]+version: [0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?[[:space:]]*$/
       else if (kind ~ /^tnspoison_checker_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:[0-9]+([[:space:]]+-)?[[:space:]]+is vulnerable[[:space:]]*$/
       else if (kind ~ /^mysql_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+is running mysql [0-9]+\.[0-9]+/
+      else if (kind ~ /^postgres_version_/) found = result && lower ~ /^\[[+*]\][[:space:]]+[^[:space:]]+:[0-9]+.*postgres[[:space:]]+-[[:space:]]+version[[:space:]]+(postgresql[[:space:]]+[0-9]|[0-9])/
+      else if (kind ~ /^postgres_dbname_flag_injection_/) found = good && lower ~ /is vulnerable to cve-2013-1899:/
+      else if (kind ~ /^redis_server_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:[0-9]+.*found redis with info command/
+      else if (kind ~ /^winrm_auth_methods_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+:([0-9]+):[[:space:]]+(negotiate|kerberos|basic)[[:space:]]+protocol supported/
+      else if (kind ~ /^docker_version_/) found = good && lower ~ /^\[\+\][[:space:]]+\[docker server\][[:space:]]+version:[[:space:]]*[0-9]+([.][0-9]+)+/
+      else if (kind ~ /^docker_daemon_tcp_/) found = good && lower ~ /target is vulnerable/
       else if (kind ~ /^mongodb_version_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+([[:space:]]+-)?[[:space:]]+.*mongo(db)?[^0-9]*[0-9]+\.[0-9]+/
       else if (kind ~ /^mongodb_login_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+([[:space:]]+-)?[[:space:]]+mongo([[:space:]]+server|db)? .*does(n.t| not) use authentication/
       else if (kind ~ /^nfsmount_/) found = good && lower ~ /^\[\+\][[:space:]]+[^[:space:]]+[[:space:]]+mountable[[:space:]]+nfs export:[[:space:]]+[^[:space:]]+/
@@ -869,6 +899,13 @@ msf_finding_lines() {
       }
       if (found) {
         endpoint = endpoint_from_message(line)
+        if (kind ~ /^docker_version_/) endpoint = context
+        if (kind ~ /^winrm_auth_methods_/) {
+          payload=line
+          sub(/^\[[+*]\][[:space:]]*/, "", payload)
+          sub(/:[[:space:]].*$/, "", payload)
+          endpoint=endpoint_from_message(payload)
+        }
         if (kind ~ /^rdp_scanner_/) {
           payload=line; sub(/^.*Detected RDP on[[:space:]]+/, "", payload)
           if (endpoint != endpoint_from_message(payload)) next
@@ -889,7 +926,7 @@ msf_failure_lines() {
     {
       lower = tolower($0)
       if (lower ~ /^[[:space:]]*resource[[:space:](]/ || lower ~ / => /) next
-      if (lower ~ /auxiliary (failed|aborted)|failed to (load|execute|run).*module|unknown command|uninitialized constant|call stack:|(^|[^a-z])(nameerror|nomethoderror|loaderror|syntaxerror|runtimeerror|optionvalidateerror|msf::optionvalidateerror)|exception|timed out|permission denied|operation not permitted|read-only file system|errno::eacces|errno::eperm/ ||
+      if (lower ~ /auxiliary (failed|aborted)|failed to (load|execute|run).*module|failed to connect|cannot reliably check|could not determine the target|unknown command|uninitialized constant|call stack:|(^|[^a-z])(nameerror|nomethoderror|loaderror|syntaxerror|runtimeerror|optionvalidateerror|msf::optionvalidateerror)|exception|timed out|permission denied|operation not permitted|read-only file system|errno::eacces|errno::eperm/ ||
           (lower ~ /^\[-\]/ && lower ~ /unable to |connection (refused|reset)|unreachable|handshake failed|auth negotiation failed|parsing error|unknown error/)) print
     }
   '
@@ -957,8 +994,69 @@ ftp_anonymous_nse_lines() {
   ' | if [[ "$mode" == endpoints ]]; then verified_ip_port_lines; else cat; fi
 }
 
+# Promote Memcached only when the saved memcached-info script explicitly
+# reports Authentication: no for an open 11211/tcp or 11211/udp service.
+# A version banner, a timeout, or an authentication error is not a finding.
+memcached_unauth_nse_lines() {
+  local file="$1" mode="${2:-rows}"
+  html_escape_stream < "$file" | awk -v mode="$mode" '
+    function flush(key, endpoint) {
+      if (host != "" && port != "" && auth_no && !failed) {
+        endpoint=(host ~ /:/ ? "[" host "]" : host) ":" port
+        if (mode == "endpoints") print endpoint
+        else if (mode == "rows") print endpoint "\034" evidence_nr "\034" evidence
+        else print evidence
+      }
+      host=""; port=""; auth_no=0; failed=0; evidence=""; evidence_nr=0; in_script=0
+    }
+    /^Nmap scan report for / {flush(); host=$NF; gsub(/[()]/,"",host); next}
+    /^[0-9]+\/(tcp|udp)[[:space:]]/ {
+      port=""; in_script=0
+      if ($0 ~ /^11211\/(tcp|udp)[[:space:]]+open[[:space:]]/) {port=$1; sub(/\/.*/,"",port)}
+      next
+    }
+    /^Host script results:/ {in_script=0; next}
+    /^\|[ _]*memcached-info:/ {in_script=1; next}
+    in_script {
+      lower=tolower($0)
+      if (lower ~ /authentication:[[:space:]]*no([[:space:]]|$)/) {auth_no=1; evidence=$0; evidence_nr=NR}
+      if (lower ~ /script execution failed|timed out|connection refused|(^|[[:space:]])error:/) failed=1
+    }
+    END {flush()}
+  ' | if [[ "$mode" == endpoints ]]; then verified_ip_port_lines; else cat; fi
+}
+
+# Promote the extractor only when it reports at least one cache key for a
+# concrete host:11211 endpoint. A successful connection with zero keys is not
+# a data-exposure finding.
+memcached_extractor_finding_lines() {
+  local file="$1" mode="${2:-rows}"
+  html_escape_stream < "$file" | awk -v mode="$mode" '
+    function emit(endpoint, line_nr, text) {
+      if (endpoint !~ /^([0-9.]+|\[[0-9a-fA-F:]+\]):11211$/) return
+      if (mode == "endpoints") {
+        if (!seen[endpoint]++) print endpoint
+      } else if (mode == "rows") {
+        print endpoint "\034" line_nr "\034" text
+      } else print text
+    }
+    {
+      line = $0
+      lower = tolower(line)
+      if (lower ~ /^\[[+*]\][[:space:]]+[^[:space:]]+:11211[[:space:]]+-[[:space:]]+found[[:space:]]+[1-9][0-9]*[[:space:]]+keys?([[:space:][:punct:]]|$)/) {
+        endpoint = line
+        sub(/^\[[+*]\][[:space:]]+/, "", endpoint)
+        sub(/[[:space:]]+.*/, "", endpoint)
+        emit(endpoint, NR, line)
+      }
+    }
+  ' | if [[ "$mode" == endpoints ]]; then verified_ip_port_lines; else cat; fi
+}
+
 finding_source_lines() {
   if [[ "$1" == "${NSE_DIR}/s_ftp.txt" ]]; then ftp_anonymous_nse_lines "$@"
+  elif [[ "$1" == "${NSE_DIR}/s_memcached.txt" ]]; then memcached_unauth_nse_lines "$@"
+  elif [[ "${1##*/}" == memcached_extractor_tcp_*.txt ]]; then memcached_extractor_finding_lines "$@"
   elif [[ "${1##*/}" == asrep_tcp_88_*.txt ]]; then asrep_finding_lines "$@"
   else msf_finding_lines "$@"; fi
 }
@@ -1001,6 +1099,43 @@ append_finding_glob_item() {
         printf '%s\034\034%s:%s\034%s\n' "$endpoint" "$source_file" "$evidence_line" "$evidence_text" >> "$evidence_rows"
       done < <(finding_source_lines "$source_file" rows)
     done
+    if [[ "${source_pattern##*/}" == smb_ms17_010_* ]]; then
+      printf '<details class="artifact"><summary>Saved Evidence</summary>'
+      printf '<pre class="finding-evidence">'
+      awk -F '\034' 'NF >= 4 && !seen[$4]++ {print $4}' "$evidence_rows"
+      printf '</pre><div class="raw-evidence-footer">'
+      for source_file in "${files[@]}"; do
+        print_raw_evidence_link "$source_file"
+      done
+      printf '</div></details>\n'
+    else
+      append_finding_full_evidence "$evidence_rows" "$endpoints" true
+    fi
+    rm -f "$evidence_rows"
+    printf '    </details></li>\n'
+  } >> "$outfile"
+}
+
+append_nse_finding_item() {
+  local outfile="$1"
+  local title="$2"
+  local source_file="$3"
+  local endpoints rows_file evidence_rows endpoint evidence_line evidence_text
+
+  [[ -s "$source_file" ]] || return 0
+  endpoints="$(finding_source_lines "$source_file" endpoints)"
+  [[ -n "$endpoints" ]] || return 0
+  endpoints="$(printf '%s\n' "$endpoints" | sort -u)"
+  {
+    printf '    <li><details class="finding-panel">\n'
+    printf '      <summary><div><strong>%s</strong>\n' "$(html_escape_text "$title")"
+    printf '        <span>%s affected host(s)</span>\n' "$(printf '%s\n' "$endpoints" | awk 'NF {n++} END {print n+0}')"
+    printf '      </div></summary>\n'
+    append_affected_endpoint_list "$endpoints"
+    evidence_rows="$(mktemp "${TMPDIR:-/tmp}/bident_nse_evidence.XXXXXX")"
+    while IFS=$'\034' read -r endpoint evidence_line evidence_text; do
+      printf '%s\034\034%s:%s\034%s\n' "$endpoint" "$source_file" "$evidence_line" "$evidence_text" >> "$evidence_rows"
+    done < <(finding_source_lines "$source_file" rows)
     append_finding_full_evidence "$evidence_rows" "$endpoints" true
     rm -f "$evidence_rows"
     printf '    </details></li>\n'
@@ -1298,6 +1433,13 @@ append_findings_summary_section() {
   append_finding_glob_item "$temp_file" "Review" "Oracle TNS Listener Remote Poisoning" "${MSF_RESULT_DIR}/tnspoison_checker_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "NFS Share User Mountable" "${MSF_RESULT_DIR}/nfsmount_*_2049.txt"
   append_finding_glob_item "$temp_file" "Review" "MySQL Version Detection" "${MSF_RESULT_DIR}/mysql_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "PostgreSQL Version Detection" "${MSF_RESULT_DIR}/postgres_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "PostgreSQL Database Name Flag Injection (CVE-2013-1899)" "${MSF_RESULT_DIR}/postgres_dbname_flag_injection_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "Redis Unauthenticated Access" "${MSF_RESULT_DIR}/redis_server_tcp_*.txt"
+  append_nse_finding_item "$temp_file" "Memcached Unauthenticated Access" "${NSE_DIR}/s_memcached.txt"
+  append_finding_glob_item "$temp_file" "Review" "Memcached Cache Data Exposed" "${MSF_RESULT_DIR}/memcached_extractor_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "Docker Remote API Exposed — Potential Remote Code Execution" "${MSF_RESULT_DIR}/docker_version_tcp_*.txt"
+  append_finding_glob_item "$temp_file" "Review" "WinRM Authentication Methods" "${MSF_RESULT_DIR}/winrm_auth_methods_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MongoDB Version Detection" "${MSF_RESULT_DIR}/mongodb_version_tcp_*.txt"
   append_finding_glob_item "$temp_file" "Review" "MongoDB Unauthenticated Access" "${MSF_RESULT_DIR}/mongodb_login_tcp_*.txt"
   append_finding_item "$temp_file" "Review" "Elasticsearch Unauthenticated API Access" "${TOOL_DIR}/elasticsearch_unauthenticated_api.txt"
@@ -1500,6 +1642,10 @@ normalize_service_name() {
         tcp/2049) printf 'NFS' ;;
         tcp/27017) printf 'MongoDB' ;;
         tcp/3306) printf 'MySQL' ;;
+        tcp/5432) printf 'PostgreSQL' ;;
+    tcp/6379) printf 'Redis' ;;
+    tcp/5985|tcp/5986) printf 'WinRM' ;;
+        tcp/11211|udp/11211) printf 'Memcached' ;;
         tcp/3389) printf 'RDP' ;;
         udp/5060) printf 'SIP' ;;
         tcp/5800|tcp/5801|tcp/5900|tcp/5901) printf 'VNC' ;;
@@ -1554,6 +1700,15 @@ normalize_service_name() {
     mongodb|mongo)
       printf 'MongoDB'
       ;;
+    memcached|memcache)
+      printf 'Memcached'
+      ;;
+    docker|docker-s|docker-engine)
+      printf 'Docker'
+      ;;
+    winrm|wsman)
+      printf 'WinRM'
+      ;;
     vnc)
       printf 'VNC'
       ;;
@@ -1563,17 +1718,23 @@ normalize_service_name() {
     ajp13|ajp)
       printf 'AJP13'
       ;;
-    elasticsearch|elasticsearch-http|wap-wsp)
-      printf 'Elasticsearch'
-      ;;
     java-rmi)
       printf 'Java-RMI'
+      ;;
+    elasticsearch|elasticsearch-http|wap-wsp)
+      printf 'Elasticsearch'
       ;;
     ms-sql*|mssql*)
       printf 'MSSQL'
       ;;
     mysql*)
       printf 'MySQL'
+      ;;
+    postgresql|postgres)
+      printf 'PostgreSQL'
+      ;;
+    redis|redis-server)
+      printf 'Redis'
       ;;
     netbios*|netbios-ssn)
       printf 'NetBIOS'
@@ -1676,6 +1837,12 @@ append_port_result_files() {
     udp/2049) append_port_nmap_result "$outfile" s_nfs_udp.txt && appended=0 ;;
     tcp/27017) append_port_nmap_result "$outfile" s_mongo.txt && appended=0 ;;
     tcp/3306) append_port_nmap_result "$outfile" db_mysql.txt && appended=0 ;;
+    tcp/6379) append_port_nmap_result "$outfile" s_redis.txt && appended=0 ;;
+    tcp/11211|udp/11211) append_port_nmap_result "$outfile" s_memcached.txt && appended=0 ;;
+    tcp/2375) append_port_nmap_result "$outfile" s_docker_2375.txt && appended=0 ;;
+    tcp/2376) append_port_nmap_result "$outfile" s_docker_2376.txt && appended=0 ;;
+    tcp/5985) append_port_nmap_result "$outfile" s_winrm_5985.txt && appended=0 ;;
+    tcp/5986) append_port_nmap_result "$outfile" s_winrm_5986.txt && appended=0 ;;
     tcp/3389)
       append_port_nmap_result "$outfile" s_rdp.txt && appended=0
       append_port_nmap_result "$outfile" ssl_tls_results.txt && appended=0
@@ -2522,7 +2689,7 @@ generate_html_report() {
     @media (max-width: 640px) {
       .report-header { gap: 8px; }
       .brand { gap: 8px; }
-      .report-mark { width: 48px; height: 60px; }
+      .report-mark { width: clamp(64px, 17vw, 76px); height: clamp(80px, 21.25vw, 95px); }
       .report-header h1 { font-size: clamp(23px, 5vw, 25px); margin-bottom: 0; }
       .report-header .theme-toggle { width: 40px; height: 40px; }
       .report-section, .notice[aria-label="Scan details"] { padding: 14px; }
@@ -2671,6 +2838,13 @@ HTML
 
   printf '  </section>\n' >> "$report_file"
   append_findings_summary_section "$report_file"
+  local ai_review_html
+  if command -v python3 >/dev/null 2>&1 &&
+      ai_review_html="$(python3 "${BIDENT_ROOT}/lib/ai_review.py" "$PWD" --render)"; then
+    printf '%s\n' "$ai_review_html" >> "$report_file"
+  else
+    printf '<section class="report-section" id="ai-review"><h2>AI Review</h2><p class="muted">Local AI review is unavailable.</p></section>\n' >> "$report_file"
+  fi
   append_credential_summary_section "$report_file"
   append_known_vulnerabilities_section "$report_file"
 

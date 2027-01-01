@@ -1,5 +1,5 @@
 run_kerberos_nse_check() {
-  local open_targets realm_file realm targets_file output_file
+  local open_targets realm_rows realm_file realm targets_file output_file
   local temp_root realm_slug index=0 ran=0
   local kerberos_log="${LOG_DIR}/nse_Kerberos_NSE.log"
 
@@ -123,6 +123,8 @@ run_asrep_roasting_check() {
   elif asrep_cmd="$(resolve_command GetNPUsers.py 2>/dev/null)"; then
     :
   else
+    # Keep the failed invocation in Core Artifacts through the normal external
+    # error path, while avoiding any fabricated finding.
     asrep_cmd='impacket-GetNPUsers'
   fi
 
@@ -623,6 +625,29 @@ main() {
   
   run_if_open "MySQL NSE" tcp "3306" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script mysql-audit,mysql-databases,mysql-dump-hashes,mysql-empty-password,mysql-enum,mysql-info,mysql-query,mysql-users,mysql-variables,mysql-vuln-cve2012-2122 -p 3306 -oN ${NSE_DIR}/db_mysql.txt -iL "$(open_targets_file_for_ports tcp 3306 mysql)" --open
+
+  run_if_open "Redis NSE" tcp "6379" \
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script redis-info -p 6379 -oN ${NSE_DIR}/s_redis.txt -iL "$(open_targets_file_for_ports tcp 6379 redis)" --open
+
+  if [[ "$NO_UDP" == true ]]; then
+    run_if_open "Memcached NSE" tcp "11211" \
+      nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script memcached-info -p 11211 -oN ${NSE_DIR}/s_memcached.txt -iL "$(open_targets_file_for_ports tcp 11211 memcached)" --open
+  else
+    run_if_open "Memcached NSE" any "11211" \
+      run_privileged nmap -d -n -sS -sU -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script memcached-info -p 11211 -oN ${NSE_DIR}/s_memcached.txt -iL "$(open_targets_file_for_ports any 11211 memcached)" --open
+  fi
+
+  run_if_open "Docker NSE (2375)" tcp "2375" \
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script docker-version -p 2375 -oN ${NSE_DIR}/s_docker_2375.txt -iL "$(open_targets_file_for_ports tcp 2375 docker)" --open
+
+  run_if_open "Docker NSE (2376)" tcp "2376" \
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script docker-version -p 2376 -oN ${NSE_DIR}/s_docker_2376.txt -iL "$(open_targets_file_for_ports tcp 2376 docker)" --open
+
+  run_if_open "WinRM NSE (5985)" tcp "5985" \
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script http-headers,http-methods -p 5985 -oN ${NSE_DIR}/s_winrm_5985.txt -iL "$(open_targets_file_for_ports tcp 5985 winrm)" --open
+
+  run_if_open "WinRM NSE (5986)" tcp "5986" \
+    nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script http-headers,http-methods -p 5986 -oN ${NSE_DIR}/s_winrm_5986.txt -iL "$(open_targets_file_for_ports tcp 5986 winrm)" --open
 
   run_if_open "MongoDB NSE" tcp "27017" \
     nmap -d -n -sV "-${TIMING}" --script-timeout "$SCRIPT_TIMEOUT" --min-rate "$NSE_MIN_RATE" --script 'mongo* and default' -p 27017 -oN ${NSE_DIR}/s_mongo.txt -iL "$(open_targets_file_for_ports tcp 27017 mongodb)" --open

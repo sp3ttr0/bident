@@ -48,9 +48,11 @@ msf_append_module() {
       printf 'set SMBDirect false\n'
     fi
     if [[ "$module" == auxiliary/scanner/nfs/nfsmount ]]; then
-      # Match the transport that discovered the NFS service and require the
-      # module's explicit mountability check before local validation.
+      # nfsmount defaults to UDP; match the transport that discovered the
+      # service so TCP and UDP 2049 checks remain correctly attributed.
       printf 'set PROTOCOL %s\n' "$proto"
+      # Require the module's explicit mountability test before the result can
+      # qualify as the user-mountable NFS finding.
       printf 'set Mountable true\n'
     fi
     if [[ "$module" == auxiliary/scanner/ipmi/ipmi_dumphashes ]]; then
@@ -59,7 +61,7 @@ msf_append_module() {
       printf 'set CRACK_COMMON false\n'
     fi
     if [[ "$module" == auxiliary/scanner/mongodb/mongodb_login ]]; then
-      # This module is used only as a no-authentication probe. Empty input
+      # This module is used only as a no-authentication probe.  Empty input
       # files prevent AuthBrute from trying usernames or passwords when the
       # server requires authentication; the module can still report its
       # explicit "doesn't use authentication" result.
@@ -98,6 +100,27 @@ msf_append_module() {
       printf 'run\n'
     fi
     printf '\n'
+  } >> "$rc_file"
+}
+
+# The Docker daemon exploit is never executed by Bident. This resource file
+# deliberately invokes only the module's non-destructive `check` action.
+msf_append_docker_check_module() {
+  local rc_file="$1"
+  local proto="$2"
+  local port="$3"
+  local ssl_mode="$4"
+  local targets_file="$5"
+
+  {
+    printf 'use exploit/linux/http/docker_daemon_tcp\n'
+    printf 'setg VERBOSE false\n'
+    printf 'setg ConnectTimeout %s\n' "$MSF_CONNECT_TIMEOUT"
+    printf 'setg TCPTimeout %s\n' "$MSF_TCP_TIMEOUT"
+    printf 'set RHOSTS %s\n' "$(msf_quote_value "file:$(msf_absolute_path "$targets_file")")"
+    printf 'set RPORT %s\n' "$port"
+    [[ "$ssl_mode" == true ]] && printf 'set SSL true\n'
+    printf 'check\n\n'
   } >> "$rc_file"
 }
 
@@ -141,6 +164,38 @@ msf_add_port_modules() {
       ;;
     tcp/3306)
       msf_append_module "$rc_file" auxiliary/scanner/mysql/mysql_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/5432)
+      # PostgreSQL version probing is read-only; credential testing is not
+      # enabled until an explicit, evidence-based check is designed.
+      msf_append_module "$rc_file" auxiliary/scanner/postgres/postgres_version "$proto" "$port" "$ssl_mode" "$targets_file"
+      msf_append_module "$rc_file" auxiliary/scanner/postgres/postgres_dbname_flag_injection "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/6379)
+      # Redis INFO is a read-only probe. A positive result is treated as
+      # unauthenticated access because no AUTH command or credential list is
+      # supplied to the module.
+      msf_append_module "$rc_file" auxiliary/scanner/redis/redis_server "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/11211)
+      # This gathers Memcached cache keys/values from verified open services.
+      # Keep the raw transcript under results; it is intentionally not a
+      # Findings Summary vulnerability because cached values may be sensitive.
+      msf_append_module "$rc_file" auxiliary/gather/memcached_extractor "$proto" "$port" "$ssl_mode" "$targets_file"
+      ;;
+    tcp/2375)
+      # Docker's read-only /version endpoint is probed without credentials.
+      msf_append_module "$rc_file" auxiliary/scanner/http/docker_version "$proto" "$port" false "$targets_file"
+      ;;
+    tcp/2376)
+      # Docker's TLS API uses the same read-only version scanner.
+      msf_append_module "$rc_file" auxiliary/scanner/http/docker_version "$proto" "$port" true "$targets_file"
+      ;;
+    tcp/5985)
+      msf_append_module "$rc_file" auxiliary/scanner/winrm/winrm_auth_methods "$proto" "$port" false "$targets_file"
+      ;;
+    tcp/5986)
+      msf_append_module "$rc_file" auxiliary/scanner/winrm/winrm_auth_methods "$proto" "$port" true "$targets_file"
       ;;
     tcp/27017)
       msf_append_module "$rc_file" auxiliary/scanner/mongodb/mongodb_version "$proto" "$port" "$ssl_mode" "$targets_file"
@@ -331,7 +386,7 @@ run_nfs_mount_validation() {
   local scope_file="${MSF_DIR}/targets_${proto}_${port}.txt"
   local verified_file="${MSF_DIR}/nfs_mount_verified_${proto}_${port}.txt"
   local showmount_cmd mount_cmd mountpoint_cmd umount_cmd
-  local candidates host export host_slug export_slug mount_root mountpoint source
+  local candidates candidate host export host_slug export_slug mount_root mountpoint source
   local showmount_output attempt_output findmnt_output listing_output
   local version mounted mount_rc showmount_ok mount_options probe_name probe_path
   local verified=false
@@ -492,6 +547,37 @@ msf_queue_module_job() {
   module_count=$((module_count + 1))
 }
 
+run_msf_docker_safe_checks() {
+  local port targets_file rc_file result_file label status ssl_mode
+
+  for port in 2375 2376; do
+    targets_file="${MSF_DIR}/targets_tcp_${port}.txt"
+    [[ -s "$targets_file" ]] || continue
+    ssl_mode=false
+    [[ "$port" == 2376 ]] && ssl_mode=true
+    rc_file="${MSF_DIR}/metasploit_docker_daemon_check_tcp_${port}.rc"
+    result_file="${MSF_RESULT_DIR}/docker_daemon_tcp_${port}_check.txt"
+    label="tcp/${port} docker_daemon_tcp check"
+    : > "$rc_file"
+    msf_append_docker_check_module "$rc_file" tcp "$port" "$ssl_mode" "$targets_file"
+    msf_append_exit "$rc_file"
+
+    printf '%sRunning Metasploit Safe Check:%s exploit/linux/http/docker_daemon_tcp (check only, no exploit)\n' \
+      "$CLR_CYAN" "$CLR_RESET"
+    printf '\n===== %s :: %s =====\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$label" > "$result_file"
+    status=0
+    if [[ "${MSF_TIMEOUT:-0}" =~ ^[0-9]+$ && "${MSF_TIMEOUT:-0}" -gt 0 ]] && command_available timeout; then
+      run_status_logged "Docker Remote API Safe Check" "$result_file" timeout --preserve-status "$MSF_TIMEOUT" msfconsole -q -r "$rc_file" || status=$?
+    else
+      run_status_logged "Docker Remote API Safe Check" "$result_file" msfconsole -q -r "$rc_file" || status=$?
+    fi
+    printf '\nBident Metasploit process exit: %s\n' "$status" >> "$result_file"
+    cat "$result_file" >> "${MSF_DIR}/msfconsole.log"
+    printf '%s\t%s\n' "$label" "$status" >> "${MSF_DIR}/run_status.tsv"
+    msf_notify_result "$result_file" "$status"
+  done
+}
+
 run_msf_auxiliary_checks() {
   local open_tsv="targets_with_open_ports/open_ports_all.tsv"
   local index_rc_file="${MSF_DIR}/metasploit_auxiliary.rc"
@@ -545,7 +631,7 @@ run_msf_auxiliary_checks() {
           msf_queue_module_job auxiliary/gather/kerberos_enumusers tcp 88 "$kerberos_targets" "_${kerberos_slug}" "$kerberos_realm"
         done < "$kerberos_manifest"
         ;;
-      tcp/21|tcp/22|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/27017|tcp/3306|tcp/3389|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
+      tcp/21|tcp/22|tcp/25|tcp/465|tcp/587|tcp/139|tcp/445|tcp/1433|tcp/1521|tcp/2049|udp/2049|tcp/2375|tcp/2376|tcp/27017|tcp/3306|tcp/3389|tcp/5432|tcp/6379|tcp/11211|tcp/5985|tcp/5986|tcp/5800|tcp/5801|tcp/5900|tcp/5901|tcp/8009|udp/137|udp/161|udp/623)
         target_file="${MSF_DIR}/targets_${proto}_${port}.txt"
         rc_file="${MSF_DIR}/metasploit_auxiliary_${proto}_${port}.rc"
         : > "$rc_file"
@@ -600,6 +686,9 @@ run_msf_auxiliary_checks() {
     if [[ "${rc_labels[$index]}" == 'tcp/8009 tomcat_ghostcat' ]]; then
       msf_collect_ghostcat_loot "$result_file" "${MSF_DIR}/targets_tcp_8009.txt"
     fi
+    if [[ "${rc_labels[$index]}" == 'tcp/11211 memcached_extractor' ]]; then
+      msf_collect_memcached_loot "$result_file"
+    fi
     if [[ "${rc_labels[$index]}" == 'tcp/2049 nfsmount' || "${rc_labels[$index]}" == 'udp/2049 nfsmount' ]]; then
       run_nfs_mount_validation "$result_file" "${rc_labels[$index]%%/*}" 2049
     fi
@@ -612,6 +701,10 @@ run_msf_auxiliary_checks() {
       printf '\n'
     fi
   done
+
+  # This is intentionally separate because the Docker daemon module is an
+  # exploit module. Only its read-only `check` action is ever invoked.
+  run_msf_docker_safe_checks
 
   # IPMI hash retrieval is conditional. Run it only for hosts whose saved
   # ipmi_version response explicitly advertises IPMI-2.0.
@@ -669,6 +762,23 @@ msf_collect_ghostcat_loot() {
   fi
 }
 
+# Metasploit stores remote Memcached extractor loot in its own loot directory.
+# Copy it into the Bident results folder so the assessment remains portable.
+msf_collect_memcached_loot() {
+  local result_file="$1" source_file destination_dir destination_file source_name result_base
+  destination_dir="${MSF_RESULT_DIR}/memcached_loot"
+  result_base="${result_file##*/}"
+  result_base="${result_base%.txt}"
+  while IFS= read -r source_file; do
+    [[ -f "$source_file" ]] || continue
+    mkdir -p "$destination_dir"
+    source_name="${source_file##*/}"
+    destination_file="${destination_dir}/${result_base}_${source_name}"
+    cp "$source_file" "$destination_file" 2>/dev/null || continue
+    printf '\nBident copied Memcached loot: %s\n' "$destination_file" >> "$result_file"
+  done < <(awk 'tolower($0) ~ /memcached loot stored at / {sub(/^.*memcached loot stored at /, ""); print}' "$result_file")
+}
+
 msf_finding_title() {
   case "${1##*/}" in
     ftp_anonymous_*) printf 'FTP Anonymous Enabled' ;;
@@ -681,8 +791,15 @@ msf_finding_title() {
     mongodb_version_*) printf 'MongoDB Version Detection' ;;
     mongodb_login_*) printf 'MongoDB Unauthenticated Access' ;;
     tnspoison_checker_*) printf 'Oracle TNS Listener Remote Poisoning' ;;
-    nfsmount_*) printf 'NFS Share User Mountable' ;;
     mysql_version_*) printf 'MySQL Version Detection' ;;
+    postgres_version_*) printf 'PostgreSQL Version Detection' ;;
+    postgres_dbname_flag_injection_*) printf 'PostgreSQL Database Name Flag Injection (CVE-2013-1899)' ;;
+    redis_server_*) printf 'Redis Unauthenticated Access' ;;
+    memcached_extractor_*) printf 'Memcached Cache Extraction' ;;
+    docker_version_*) printf 'Docker Remote API Exposed — Potential Remote Code Execution' ;;
+    docker_daemon_tcp_*) printf 'Docker Remote API Exposed — Potential Remote Code Execution' ;;
+    winrm_auth_methods_*) printf 'WinRM Authentication Methods' ;;
+    nfsmount_*) printf 'NFS Share User Mountable' ;;
     ipmi_version_*) printf 'IPMI Version Detection' ;;
     ipmi_dumphashes_*) printf 'IPMI v2.0 Password Hash Disclosure' ;;
     tomcat_ghostcat_*) printf 'Apache Tomcat AJP File Read (Ghostcat)' ;;
@@ -701,6 +818,32 @@ msf_finding_title() {
 msf_notify_result() {
   local file="$1" status="${2:-0}" title endpoints failures reason
   title="$(msf_finding_title "$file")"
+  if [[ "${file##*/}" == memcached_extractor_tcp_11211.txt && "$status" == 0 ]]; then
+    failures="$(msf_failure_lines "$file")"
+    if [[ -z "$failures" ]]; then
+      printf '%s[+] Memcached Cache Extraction: Completed; raw output saved under metasploit/results.%s\n' "${CLR_GREEN:-}" "${CLR_RESET:-}"
+      return 0
+    fi
+  fi
+  if [[ "${file##*/}" == docker_daemon_tcp_*_check.txt ]]; then
+    endpoints="$(msf_finding_lines "$file" endpoints)"
+    if [[ -n "$endpoints" ]]; then
+      printf '%s[+] Docker Remote API Exposed — Potential Remote Code Execution: Found and verified.%s\n' "${CLR_GREEN:-}" "${CLR_RESET:-}"
+    fi
+    failures="$(msf_failure_lines "$file")"
+    if [[ "$status" != 0 || -n "$failures" ]]; then
+      if [[ "$status" == 124 || "$status" == 137 || "$status" == 143 ]]; then
+        reason='check timed out'
+      elif [[ "$status" != 0 ]]; then
+        reason="process exited with status $status"
+      else
+        reason='module or connection error'
+      fi
+      printf '%s[!] Docker Remote API Exposed — Potential Remote Code Execution: Incomplete: %s.%s\n' "${CLR_YELLOW:-}" "$reason" "${CLR_RESET:-}"
+      printf '    Details: %s\n' "$file"
+    fi
+    return 0
+  fi
   # Reuse the report classifier; never print its endpoint list to the terminal.
   if [[ "${file##*/}" != tomcat_ghostcat_tcp_8009.txt ]]; then
     endpoints="$(msf_finding_lines "$file" endpoints)"

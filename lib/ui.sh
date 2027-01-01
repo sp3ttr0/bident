@@ -39,6 +39,25 @@ Scan options:
       Start Responder in a separate screen session on eth0 by default.
       Save logs and native capture files under <results-dir>/responder/.
       This optional service can remain running after the scan finishes.
+  Memcached extraction
+      For every verified open TCP/11211 service, run Metasploit's
+      memcached_extractor and save its raw cache output under
+      <results-dir>/metasploit/results/. A positive key count is shown in
+      Findings Summary with the saved transcript; cached values may be
+      sensitive.
+  WinRM follow-up (TCP/5985,5986)
+      Save HTTP headers/methods NSE evidence and run the read-only
+      winrm_auth_methods scanner. Findings Summary includes only explicit
+      supported authentication protocols tied to the verified Host:Port.
+      No WinRM login, password guessing, command execution, or exploitation
+      is performed.
+  Docker API follow-up (TCP/2375,2376)
+      Run the safe docker-version NSE script and Metasploit's
+      scanner/http/docker_version against the read-only /version endpoint.
+      The docker_daemon_tcp exploit module is invoked with check only to
+      notify about exploitable daemons; the exploit action is never run.
+      Findings Summary includes only valid Docker version responses tied to
+      the verified Host:Port; no container, image, or command API calls run.
 
 Timeouts and parallel checks:
   --script-timeout <duration>

@@ -9,6 +9,7 @@
 !/bident.sh
 
 !/lib/
+!/lib/ai_review.py
 !/lib/checks.sh
 !/lib/config.sh
 !/lib/deps.sh
@@ -26,8 +27,8 @@
 !/lib/workflow.sh
 
 !/wordlists/
-!/wordlists/snmp_communities.txt
 !/wordlists/README.md
+!/wordlists/snmp_communities.txt
 !/wordlists/usernames.txt
 
 !/assets/
